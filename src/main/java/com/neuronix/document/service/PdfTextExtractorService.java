@@ -11,18 +11,10 @@ import java.io.IOException;
 public class PdfTextExtractorService {
 
     public String extractText(byte[] pdfBytes) {
-
         try (PDDocument document = Loader.loadPDF(pdfBytes)) {
-
-            PDFTextStripper stripper = new PDFTextStripper();
-
-            return stripper.getText(document);
-
+            return new PDFTextStripper().getText(document);
         } catch (IOException e) {
-            throw new IllegalStateException(
-                    "Failed to extract text from PDF",
-                    e
-            );
+            throw new IllegalStateException("Failed to extract text from PDF", e);
         }
     }
 }

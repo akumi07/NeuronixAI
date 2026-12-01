@@ -2,10 +2,12 @@ package com.neuronix.document.controller;
 
 import com.neuronix.document.service.PdfTextExtractorService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+@Profile("dev")
 @RestController
 @RequestMapping("/api/v1/documents/test")
 @RequiredArgsConstructor
