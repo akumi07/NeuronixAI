@@ -633,6 +633,12 @@ Every error has the same shape, and `error` is a stable code:
 
 ---
 
+# Logs
+
+Every request has an id. It is in each log line of that request and in the `X-Correlation-Id` response header, and the ai-service uses the same id. To trace a problem, search both logs for it. Set `LOG_FORMAT=ecs` in production for JSON logs.
+
+---
+
 # Documents
 
 | Endpoint | Purpose |
