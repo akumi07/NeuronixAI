@@ -2,6 +2,7 @@ package com.neuronix.support;
 
 import com.jayway.jsonpath.JsonPath;
 import com.neuronix.ai.LlmClient;
+import com.neuronix.mail.EmailSender;
 import com.neuronix.rag.embedding.EmbeddingService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -48,6 +49,8 @@ public abstract class IntegrationTest {
     protected EmbeddingService embeddingService;
     @MockitoBean
     protected S3Client s3Client;
+    @MockitoBean
+    protected EmailSender emailSender;
 
     protected static String uniqueEmail() {
         return "user-" + UUID.randomUUID() + "@example.com";

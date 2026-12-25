@@ -7,6 +7,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.util.Optional;
+
 @Service
 @RequiredArgsConstructor
 public class UserService {
@@ -14,11 +16,20 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
-    public UserResponse createUser(String email, String password) {
-        if (userRepository.findByEmail(email).isPresent()) {
+    /** An account that was never verified can be registered again: nobody has proved they own the address. */
+    public void createUser(String email, String password, boolean verified) {
+        User user = userRepository.findByEmail(email).orElseGet(User::new);
+        if (user.getId() != null && user.isEmailVerified()) {
             throw new EmailAlreadyExistsException("Email is already registered");
         }
-        return toResponse(userRepository.save(new User(email, passwordEncoder.encode(password))));
+        User account = user.getId() != null ? user : new User(email, "");
+        account.setPasswordHash(passwordEncoder.encode(password));
+        account.setEmailVerified(verified);
+        userRepository.save(account);
+    }
+
+    public Optional<User> findByEmail(String email) {
+        return userRepository.findByEmail(email);
     }
 
     public UserResponse getUserByEmail(String email) {

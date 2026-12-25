@@ -30,7 +30,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (exception.getStatus().is5xxServerError()) {
             log.error("{} on {} {}", exception.getCode(), request.getMethod(), request.getRequestURI(), exception);
         }
-        return ResponseEntity.status(exception.getStatus()).body(ErrorResponse.of(
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(exception.getStatus());
+        if (exception instanceof TooManyRequestsException tooMany) {
+            response.header(HttpHeaders.RETRY_AFTER, String.valueOf(tooMany.getRetryAfterSeconds()));
+        }
+        return response.body(ErrorResponse.of(
                 exception.getStatus(), exception.getCode(), exception.getMessage(), request.getRequestURI()));
     }
 
