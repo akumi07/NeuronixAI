@@ -1,0 +1,188 @@
+openapi: 3.0.3
+info:
+  title: NeuronixAI internal service API
+  version: 1.0.0
+  description: >
+    Internal calls between the Java backend and the Python ai-service.
+    Not exposed to the frontend.
+
+security:
+  - InternalToken: []
+
+paths:
+  /internal/v1/chat/turn:
+    post:
+      summary: Java → Python. Run one chat turn through the agent graph.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChatTurnRequest' }
+      responses:
+        '200':
+          description: Turn handled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChatTurnResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /internal/v1/rag/retrieve:
+    post:
+      summary: Python → Java. Get relevant chunks from the user's documents. Never returns an answer.
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RetrieveRequest' }
+      responses:
+        '200':
+          description: Chunks found (may be empty).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RetrieveResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    InternalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      schema:
+        type: string
+      description: Same id across Java, Python and logs, used to trace one request.
+
+  responses:
+    Error:
+      description: Standard error.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    AgentName:
+      type: string
+      enum: [planning, coding, research, knowledge, general]
+
+    HistoryMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          minLength: 1
+
+    ChatTurnRequest:
+      type: object
+      required: [requestId, userId, conversationId, message]
+      properties:
+        requestId:
+          type: string
+          description: Unique per call, so a retry can be recognised.
+        userId:
+          type: integer
+          format: int64
+        conversationId:
+          type: integer
+          format: int64
+        message:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        selectedAgent:
+          $ref: '#/components/schemas/AgentName'
+        documentIds:
+          type: array
+          maxItems: 100
+          items:
+            type: integer
+            format: int64
+        history:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/HistoryMessage'
+
+    Citation:
+      type: object
+      required: [documentId, page, chunkId, snippet]
+      properties:
+        documentId: { type: integer, format: int64 }
+        page:       { type: integer, minimum: 1 }
+        chunkId:    { type: integer, format: int64 }
+        snippet:    { type: string }
+
+    ChatTurnResponse:
+      type: object
+      required: [answer, agent, routeReason, citations, threadId, status]
+      properties:
+        answer:      { type: string }
+        agent:       { $ref: '#/components/schemas/AgentName' }
+        routeReason: { type: string, description: Why this agent was chosen. }
+        citations:
+          type: array
+          items: { $ref: '#/components/schemas/Citation' }
+        threadId:    { type: string, description: Used to resume later with "continue". }
+        status:
+          type: string
+          enum: [completed, interrupted, failed]
+
+    RetrieveRequest:
+      type: object
+      required: [userId, documentIds, query]
+      properties:
+        userId:      { type: integer, format: int64 }
+        documentIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { type: integer, format: int64 }
+        query:       { type: string, minLength: 1 }
+        topK:        { type: integer, minimum: 1, maximum: 20, default: 5 }
+
+    RetrievedChunk:
+      type: object
+      required: [chunkId, documentId, page, text, score]
+      properties:
+        chunkId:    { type: integer, format: int64 }
+        documentId: { type: integer, format: int64 }
+        page:       { type: integer, minimum: 1 }
+        text:       { type: string }
+        score:      { type: number }
+
+    RetrieveResponse:
+      type: object
+      required: [chunks]
+      properties:
+        chunks:
+          type: array
+          items: { $ref: '#/components/schemas/RetrievedChunk' }
+
+    ErrorResponse:
+      type: object
+      required: [timestamp, status, error, message, path]
+      properties:
+        timestamp:   { type: string, format: date-time }
+        status:      { type: integer }
+        error:       { type: string }
+        message:     { type: string }
+        path:        { type: string }
+        fieldErrors:
+          type: object
+          additionalProperties: { type: string }
