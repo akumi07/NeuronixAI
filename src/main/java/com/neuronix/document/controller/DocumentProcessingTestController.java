@@ -1,5 +1,6 @@
 package com.neuronix.document.controller;
 
+import com.neuronix.exception.BadRequestException;
 import com.neuronix.document.entity.Document;
 import com.neuronix.document.service.DocumentAccessService;
 import com.neuronix.document.service.PdfTextExtractorService;
@@ -27,7 +28,7 @@ public class DocumentProcessingTestController {
         Document document = documentAccessService.getOwnedDocument(documentId);
 
         if (document.getStoragePath() == null) {
-            throw new IllegalArgumentException(
+            throw new BadRequestException(
                     "Document does not have an S3 storage path"
             );
         }

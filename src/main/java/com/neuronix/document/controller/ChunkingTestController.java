@@ -1,5 +1,6 @@
 package com.neuronix.document.controller;
 
+import com.neuronix.exception.BadRequestException;
 import com.neuronix.document.entity.Document;
 import com.neuronix.document.entity.DocumentChunk;
 import com.neuronix.document.service.DocumentAccessService;
@@ -32,7 +33,7 @@ public class ChunkingTestController {
         Document document = documentAccessService.getOwnedDocument(documentId);
 
         if (document.getStoragePath() == null) {
-            throw new IllegalArgumentException(
+            throw new BadRequestException(
                     "Document does not have an S3 storage path"
             );
         }

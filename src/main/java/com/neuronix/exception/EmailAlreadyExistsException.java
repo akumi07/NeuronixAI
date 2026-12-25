@@ -1,8 +1,10 @@
 package com.neuronix.exception;
 
-public class EmailAlreadyExistsException extends RuntimeException {
+import org.springframework.http.HttpStatus;
+
+public class EmailAlreadyExistsException extends ApiException {
 
     public EmailAlreadyExistsException(String message) {
-        super(message);
+        super(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", message);
     }
 }

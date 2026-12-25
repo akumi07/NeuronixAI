@@ -1,5 +1,6 @@
 package com.neuronix.rag.retrieval.service;
 
+import com.neuronix.exception.BadRequestException;
 import com.neuronix.rag.embedding.EmbeddingService;
 import com.neuronix.rag.retrieval.dto.RetrievalResult;
 import com.neuronix.rag.retrieval.repository.DocumentRetrievalRepository;
@@ -22,13 +23,13 @@ public class DocumentRetrievalService {
     ) {
 
         if (question == null || question.isBlank()) {
-            throw new IllegalArgumentException(
+            throw new BadRequestException(
                     "Question must not be empty"
             );
         }
 
         if (topK <= 0) {
-            throw new IllegalArgumentException(
+            throw new BadRequestException(
                     "topK must be greater than zero"
             );
         }

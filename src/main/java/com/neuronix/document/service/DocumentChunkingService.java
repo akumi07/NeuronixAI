@@ -1,5 +1,6 @@
 package com.neuronix.document.service;
 
+import com.neuronix.exception.BadRequestException;
 import com.neuronix.document.entity.Document;
 import com.neuronix.document.entity.DocumentChunk;
 import com.neuronix.document.repository.DocumentChunkRepository;
@@ -26,7 +27,7 @@ public class DocumentChunkingService {
             String text
     ) {
         if (text == null || text.isBlank()) {
-            throw new IllegalArgumentException(
+            throw new BadRequestException(
                     "Document text must not be empty"
             );
         }

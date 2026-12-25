@@ -106,7 +106,7 @@ public class ConversationService {
         Conversation conversation = conversationRepository
                 .findByIdAndUser(conversationId, user)
                 .orElseThrow(() ->
-                        new IllegalArgumentException(
+                        new ConversationNotFoundException(
                                 "Conversation not found"
                         )
                 );
@@ -133,7 +133,7 @@ public class ConversationService {
         Conversation conversation = conversationRepository
                 .findByIdAndUser(conversationId, user)
                 .orElseThrow(() ->
-                        new IllegalArgumentException(
+                        new ConversationNotFoundException(
                                 "Conversation not found"
                         )
                 );

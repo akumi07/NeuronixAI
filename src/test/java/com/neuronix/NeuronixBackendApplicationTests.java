@@ -1,13 +1,11 @@
 package com.neuronix;
 
+import com.neuronix.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
-class NeuronixBackendApplicationTests {
+class NeuronixBackendApplicationTests extends IntegrationTest {
 
-	@Test
-	void contextLoads() {
-	}
-
+    @Test
+    void startsAndRunsAllMigrations() {
+    }
 }

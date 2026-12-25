@@ -82,7 +82,7 @@ public class UserService {
     public void updatePassword(String email, String newPassword) {
 
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new UserNotFoundException("User not found"));
 
         String encodedPassword = passwordEncoder.encode(newPassword);
 

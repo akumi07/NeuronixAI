@@ -1,11 +1,10 @@
 package com.neuronix.exception;
 
-public class ConversationNotFoundException extends RuntimeException {
+import org.springframework.http.HttpStatus;
+
+public class ConversationNotFoundException extends ApiException {
 
     public ConversationNotFoundException(String message) {
-//added comment to reflect changes
-        super(message);
-
+        super(HttpStatus.NOT_FOUND, "CONVERSATION_NOT_FOUND", message);
     }
-
 }

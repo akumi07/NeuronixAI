@@ -1,5 +1,6 @@
 package com.neuronix.chat;
 
+import com.neuronix.exception.ConversationNotFoundException;
 import com.neuronix.ai.LlmClient;
 import com.neuronix.chat.dto.ChatResponse;
 import com.neuronix.security.CurrentUserService;
@@ -41,7 +42,7 @@ public class ChatService {
             conversation = conversationRepository
                     .findByIdAndUser(conversationId, user)
                     .orElseThrow(() ->
-                            new IllegalArgumentException(
+                            new ConversationNotFoundException(
                                     "Conversation not found"
                             )
                     );

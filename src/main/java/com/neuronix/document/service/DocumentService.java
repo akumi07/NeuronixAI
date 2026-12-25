@@ -1,5 +1,6 @@
 package com.neuronix.document.service;
 
+import com.neuronix.exception.BadRequestException;
 import com.neuronix.document.dto.DocumentResponse;
 import com.neuronix.document.entity.Document;
 import com.neuronix.document.repository.DocumentRepository;
@@ -25,20 +26,20 @@ public class DocumentService {
     public DocumentResponse uploadDocument(MultipartFile file) {
 
         if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("File must not be empty");
+            throw new BadRequestException("File must not be empty");
         }
 
         String contentType = file.getContentType();
         String fileName = file.getOriginalFilename();
 
         if (fileName == null || !fileName.toLowerCase().endsWith(".pdf")) {
-            throw new IllegalArgumentException("Only PDF files are supported");
+            throw new BadRequestException("Only PDF files are supported");
         }
 
         if (contentType != null
                 && !contentType.equalsIgnoreCase("application/pdf")
                 && !contentType.equalsIgnoreCase("application/octet-stream")) {
-            throw new IllegalArgumentException("Only PDF files are supported");
+            throw new BadRequestException("Only PDF files are supported");
         }
 
         Authentication authentication =
@@ -48,7 +49,7 @@ public class DocumentService {
 
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() ->
-                        new IllegalArgumentException("Authenticated user not found")
+                        new BadRequestException("Authenticated user not found")
                 );
 
         /*

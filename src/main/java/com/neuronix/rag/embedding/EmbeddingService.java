@@ -1,5 +1,6 @@
 package com.neuronix.rag.embedding;
 
+import com.neuronix.exception.BadRequestException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.stereotype.Service;
@@ -13,7 +14,7 @@ public class EmbeddingService {
     public float[] generateEmbedding(String text) {
 
         if (text == null || text.isBlank()) {
-            throw new IllegalArgumentException(
+            throw new BadRequestException(
                     "Text must not be empty"
             );
         }
