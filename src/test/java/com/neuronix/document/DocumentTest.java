@@ -166,17 +166,13 @@ class DocumentTest extends IntegrationTest {
     }
 
     @Test
-    void interruptedProcessingCanBeRestartedLater() throws Exception {
-        long id = uploadPdf("a.pdf", Pdfs.withPages("Interrupted"));
+    void aDocumentThatIsBeingProcessedCannotBeStartedAgain() throws Exception {
+        long id = uploadPdf("a.pdf", Pdfs.withPages("Busy"));
         awaitStatus(id, "READY");
-        jdbc.update("update documents set status = 'PROCESSING', status_changed_at = now() where id = ?", id);
+        jdbc.update("update documents set status = 'PROCESSING' where id = ?", id);
+
         process(id).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error").value("DOCUMENT_BEING_PROCESSED"));
-
-        jdbc.update("update documents set status_changed_at = now() - interval '11 minutes' where id = ?", id);
-        process(id).andExpect(status().isAccepted());
-        awaitStatus(id, "READY");
-        assertThat(chunks(id)).isEqualTo(1);
     }
 
     @Test

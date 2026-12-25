@@ -3,7 +3,6 @@ package com.neuronix.document.processing;
 import com.neuronix.document.entity.Document;
 import com.neuronix.document.entity.FailureReason;
 import com.neuronix.document.storage.DocumentStorage;
-import com.neuronix.exception.AiUnavailableException;
 import com.neuronix.rag.embedding.EmbeddingService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -13,12 +12,12 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * Turns a stored PDF into searchable chunks. Safe to run twice: only one run can claim a document, and the result
- * replaces all earlier chunks at once. No transaction is open during downloads and AI calls.
+ * Turns a stored PDF into searchable chunks. Safe to run twice: the result replaces all earlier chunks at once, and a
+ * document that is finished is left alone. No transaction is open during downloads and AI calls.
  */
 @Component
 @RequiredArgsConstructor
-public class DocumentProcessor {
+class DocumentProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(DocumentProcessor.class);
 
@@ -28,10 +27,11 @@ public class DocumentProcessor {
     private final TextChunker chunker;
     private final EmbeddingService embeddingService;
 
-    public void process(Long documentId) {
-        Document document = store.claim(documentId).orElse(null);
+    /** Problems with the PDF itself are final. Anything else, such as an unavailable service, is thrown to try again. */
+    void process(Long documentId) {
+        Document document = store.start(documentId).orElse(null);
         if (document == null) {
-            return; // deleted meanwhile, or another run has it
+            return; // deleted or finished meanwhile
         }
         try {
             List<PageText> pages = extractor.extract(storage.load(document.getStoragePath()));
@@ -46,12 +46,6 @@ public class DocumentProcessor {
         } catch (ProcessingFailedException exception) {
             log.info("Document {} failed: {}", documentId, exception.getReason());
             store.fail(documentId, exception.getReason());
-        } catch (AiUnavailableException exception) {
-            log.warn("Document {} failed: the AI service is not available", documentId, exception);
-            store.fail(documentId, FailureReason.AI_UNAVAILABLE);
-        } catch (RuntimeException exception) {
-            log.error("Document {} failed", documentId, exception);
-            store.fail(documentId, FailureReason.INTERNAL);
         }
     }
 }

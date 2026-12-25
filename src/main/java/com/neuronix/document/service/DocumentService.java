@@ -5,28 +5,26 @@ import com.neuronix.document.dto.DocumentResponse;
 import com.neuronix.document.dto.UploadResult;
 import com.neuronix.document.entity.Document;
 import com.neuronix.document.entity.DocumentStatus;
-import com.neuronix.document.processing.DocumentQueued;
 import com.neuronix.document.repository.DocumentRepository;
 import com.neuronix.document.storage.DocumentStorage;
 import com.neuronix.exception.ApiException;
 import com.neuronix.exception.BadRequestException;
 import com.neuronix.exception.ConflictException;
 import com.neuronix.exception.DocumentNotFoundException;
+import com.neuronix.job.JobPublisher;
+import com.neuronix.job.JobType;
 import com.neuronix.security.CurrentUserService;
 import com.neuronix.user.User;
 import com.neuronix.user.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -38,8 +36,6 @@ public class DocumentService {
 
     private static final Logger log = LoggerFactory.getLogger(DocumentService.class);
     private static final int MAX_BATCH_FILES = 10;
-    /** After this time, a waiting or running document was most likely interrupted by a restart. */
-    private static final Duration STUCK_AFTER = Duration.ofMinutes(10);
 
     private final DocumentRepository documents;
     private final UserRepository users;
@@ -47,7 +43,7 @@ public class DocumentService {
     private final CurrentUserService currentUserService;
     private final DocumentStorage storage;
     private final DocumentProperties properties;
-    private final ApplicationEventPublisher events;
+    private final JobPublisher jobs;
     private final TransactionTemplate transaction;
 
     public DocumentResponse upload(MultipartFile file) {
@@ -99,13 +95,11 @@ public class DocumentService {
             if (document.getStatus() == DocumentStatus.READY) {
                 throw new ConflictException("DOCUMENT_ALREADY_PROCESSED", "This document is already processed");
             }
-            boolean active = document.getStatus() == DocumentStatus.QUEUED
-                    || document.getStatus() == DocumentStatus.PROCESSING;
-            if (active && document.getStatusChangedAt().plus(STUCK_AFTER).isAfter(Instant.now())) {
+            if (document.getStatus() == DocumentStatus.QUEUED || document.getStatus() == DocumentStatus.PROCESSING) {
                 throw new ConflictException("DOCUMENT_BEING_PROCESSED", "This document is being processed");
             }
             document.changeStatus(DocumentStatus.QUEUED);
-            events.publishEvent(new DocumentQueued(documentId));
+            jobs.publish(JobType.PROCESS_DOCUMENT, documentId);
             return DocumentResponse.of(document);
         });
     }
@@ -147,7 +141,7 @@ public class DocumentService {
         document.setCreatedAt(LocalDateTime.now());
         document.changeStatus(DocumentStatus.QUEUED);
         Document saved = documents.save(document);
-        events.publishEvent(new DocumentQueued(saved.getId()));
+        jobs.publish(JobType.PROCESS_DOCUMENT, saved.getId());
         return saved;
     }
 
