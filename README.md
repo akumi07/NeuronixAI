@@ -643,6 +643,20 @@ To add a kind of job, add a `JobType` and a `JobConsumer`. Jobs can run twice, s
 
 ---
 
+# Notifications
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/notifications?page=0&size=20` | Newest first. Kept for 90 days |
+| `GET /api/v1/notifications/unread-count` | `{"unread": 3}` |
+| `POST /api/v1/notifications/read?upToId=42` | Marks this one and all older ones as read |
+| `GET`, `PUT /api/v1/notifications/preferences` | `{"DOCUMENT_READY": true, "DOCUMENT_FAILED": true, "TASK_DONE": true}` |
+| `GET /api/v1/notifications/stream` | Server-Sent Events with the usual `Authorization` header |
+
+The stream ends after 10 minutes; connect again with a fresh token. Each connection starts with a `connected` event: read the list then, so nothing is missed. A stream only shows events of the server it is connected to. With several servers, other notifications appear at the next reconnect.
+
+---
+
 # Rate limits and Redis
 
 Limits per minute: 30 sign-in requests per IP address; per user 20 chat messages, 120 uploads and 300 requests in total. Beyond that the API answers 429 with a `Retry-After` header. The values are in `.env.example`.

@@ -4,7 +4,10 @@ import com.neuronix.document.entity.Document;
 import com.neuronix.document.entity.DocumentStatus;
 import com.neuronix.document.entity.FailureReason;
 import com.neuronix.document.repository.DocumentRepository;
+import com.neuronix.notification.NotificationEvent;
+import com.neuronix.notification.NotificationType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +27,7 @@ class ProcessingStore {
 
     private final DocumentRepository documents;
     private final JdbcTemplate jdbcTemplate;
+    private final ApplicationEventPublisher events;
 
     /** PROCESSING is accepted too: an earlier attempt failed or its server stopped. */
     Optional<Document> start(Long documentId) {
@@ -49,6 +53,7 @@ class ProcessingStore {
             document.setPageCount(pageCount);
             document.setChunkCount(chunks.size());
             document.changeStatus(DocumentStatus.READY);
+            notifyOwner(document, NotificationType.DOCUMENT_READY);
         });
     }
 
@@ -56,7 +61,13 @@ class ProcessingStore {
         documents.findLockedById(documentId).filter(ProcessingStore::isOpen).ifPresent(document -> {
             document.changeStatus(DocumentStatus.FAILED);
             document.setFailureReason(reason);
+            notifyOwner(document, NotificationType.DOCUMENT_FAILED);
         });
+    }
+
+    private void notifyOwner(Document document, NotificationType type) {
+        events.publishEvent(new NotificationEvent(
+                document.getUser().getId(), type, document.getId(), document.getFileName()));
     }
 
     private static boolean isOpen(Document document) {
