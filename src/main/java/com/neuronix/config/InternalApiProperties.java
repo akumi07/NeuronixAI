@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("app.internal")
 public record InternalApiProperties(String token) {
 
+    public static final String HEADER = "X-Internal-Token";
     private static final int MIN_LENGTH = 32;
 
     public InternalApiProperties {
