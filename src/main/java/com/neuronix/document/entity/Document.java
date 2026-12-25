@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
@@ -33,12 +34,37 @@ public class Document {
     @Column(name = "storage_path")
     private String storagePath;
 
-    @Column(nullable = false)
-    private String status;
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 50)
+    private DocumentStatus status;
+
+    @Column(name = "status_changed_at", nullable = false)
+    private Instant statusChangedAt = Instant.now();
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "failure_reason", length = 40)
+    private FailureReason failureReason;
+
+    /** SHA-256 of the file. */
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
+
+    @Column(name = "page_count")
+    private Integer pageCount;
+
+    @Column(name = "chunk_count", nullable = false)
+    private int chunkCount;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
+
+    public void changeStatus(DocumentStatus newStatus) {
+        status = newStatus;
+        statusChangedAt = Instant.now();
+        failureReason = null;
+        updatedAt = LocalDateTime.now();
+    }
 }

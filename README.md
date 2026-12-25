@@ -633,6 +633,44 @@ Every error has the same shape, and `error` is a stable code:
 
 ---
 
+# Documents
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/documents` | Uploads one PDF (`file`, up to 10 MB) and starts processing |
+| `POST /api/v1/documents/batch` | Uploads up to 10 PDFs (`files`, 50 MB together). Returns one result per file |
+| `GET /api/v1/documents?page=0&size=100` | Newest first. The `X-Has-More` header says whether another page exists |
+| `GET /api/v1/documents/{id}` | One document with its status |
+| `POST /api/v1/documents/{id}/process` | Tries again after a failure or an interruption |
+| `DELETE /api/v1/documents/{id}` | Deletes the file, its text and its embeddings |
+
+The status goes from `QUEUED` to `PROCESSING` to `READY` or `FAILED` (then `failureReason` explains why). `UPLOADED` marks documents from before processing was automatic; start them with `/process`. Uploading the same file twice returns the existing document. Limits: `DOCUMENTS_MAX_PER_USER` and `DOCUMENTS_MAX_PAGES`.
+
+Both upload endpoints accept an optional `knowledgeBaseId`.
+
+## Knowledge bases
+
+A knowledge base is a named group of documents. A document can be in several of them and is stored once.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET`, `POST /api/v1/knowledge-bases` | List (with document counts) or create: `{"name": "...", "description": "..."}` |
+| `GET`, `PUT`, `DELETE /api/v1/knowledge-bases/{id}` | Read, change or delete. Deleting keeps the documents |
+| `GET /api/v1/knowledge-bases/{id}/documents` | Its documents |
+| `PUT`, `DELETE /api/v1/knowledge-bases/{id}/documents/{documentId}` | Add or remove one document |
+
+## Internal search API
+
+`POST /internal/v1/rag/retrieve` returns the passages that match a question, with document and page. Only the ai-service may call it, with the header `X-Internal-Token`. Both services need the same `INTERNAL_TOKEN` (at least 32 characters); without one, Java rejects every call. The contract is in `docs/contracts/ai-service.yaml`. Do not make `/internal/**` reachable from the internet.
+
+Searching needs pgvector 0.8 or later.
+
+## File storage
+
+The AWS user needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket.
+
+---
+
 # AI / Agent Architecture
 
 NeuronixAI is designed around specialized AI agents.

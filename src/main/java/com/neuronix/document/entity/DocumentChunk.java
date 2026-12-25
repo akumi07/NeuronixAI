@@ -25,6 +25,10 @@ public class DocumentChunk {
     @Column(name = "chunk_index", nullable = false)
     private Integer chunkIndex;
 
+    /** Starts at 1. Null only for chunks from before pages were recorded. */
+    @Column(name = "page_number")
+    private Integer pageNumber;
+
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
 

@@ -28,7 +28,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ConversationTest extends IntegrationTest {
 
     private static final String CONVERSATIONS = "/api/v1/conversations";
-    private String bearer;
 
     @BeforeEach
     void signIn() throws Exception {
