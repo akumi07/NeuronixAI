@@ -77,8 +77,7 @@ public class ConversationController {
         return ResponseEntity.noContent().build();
     }
 
-    /** The second path is the old one; it goes away once the frontend no longer uses it. */
-    @DeleteMapping({"/{conversationId}", "/{conversationId}/deleteConversation"})
+    @DeleteMapping("/{conversationId}")
     public ResponseEntity<Void> deleteConversation(@PathVariable Long conversationId) {
         conversationService.deleteConversation(conversationId);
         return ResponseEntity.noContent().build();

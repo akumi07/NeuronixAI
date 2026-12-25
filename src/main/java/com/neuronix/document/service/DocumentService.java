@@ -113,6 +113,10 @@ public class DocumentService {
         documents.deleteById(documentId); // the database removes chunks and embeddings with it
     }
 
+    public void deleteAll() {
+        documents.findIdsByUserId(currentUserService.getCurrentUser().getId()).forEach(this::delete);
+    }
+
     private UploadResult uploadOne(MultipartFile file) {
         String name = UploadedPdf.cleanName(file.getOriginalFilename());
         try {

@@ -622,6 +622,7 @@ Docker must be running: the tests start their own PostgreSQL. OpenAI, S3 and ema
 | `POST /api/v1/auth/change-password` | Needs the current password. Ends all sessions |
 | `POST /api/v1/auth/forgot-password/request`, `/verify-otp`, `/reset` | Password reset with an emailed 6-digit code |
 | `POST /api/v1/auth/verify-email-otp`, `/resend-otp` | Email verification, when `AUTH_EMAIL_VERIFICATION_ENABLED=true` |
+| `DELETE /api/v1/users/me/data` | Needs the password. Deletes all chats, documents, knowledge bases and notifications; the account stays |
 
 The refresh token is in an `HttpOnly` cookie that JavaScript cannot read. If a used refresh token appears again after 30 seconds, the whole session ends.
 
