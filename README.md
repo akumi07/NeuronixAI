@@ -646,6 +646,21 @@ Every error has the same shape, and `error` is a stable code:
 
 The status goes from `QUEUED` to `PROCESSING` to `READY` or `FAILED` (then `failureReason` explains why). `UPLOADED` marks documents from before processing was automatic; start them with `/process`. Uploading the same file twice returns the existing document. Limits: `DOCUMENTS_MAX_PER_USER` and `DOCUMENTS_MAX_PAGES`.
 
+Both upload endpoints accept an optional `knowledgeBaseId`.
+
+## Knowledge bases
+
+A knowledge base is a named group of documents. A document can be in several of them and is stored once.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET`, `POST /api/v1/knowledge-bases` | List (with document counts) or create: `{"name": "...", "description": "..."}` |
+| `GET`, `PUT`, `DELETE /api/v1/knowledge-bases/{id}` | Read, change or delete. Deleting keeps the documents |
+| `GET /api/v1/knowledge-bases/{id}/documents` | Its documents |
+| `PUT`, `DELETE /api/v1/knowledge-bases/{id}/documents/{documentId}` | Add or remove one document |
+
+## File storage
+
 The AWS user needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket.
 
 ---

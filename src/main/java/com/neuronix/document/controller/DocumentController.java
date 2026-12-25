@@ -3,6 +3,7 @@ package com.neuronix.document.controller;
 import com.neuronix.document.dto.DocumentResponse;
 import com.neuronix.document.dto.UploadResult;
 import com.neuronix.document.service.DocumentService;
+import com.neuronix.knowledgebase.KnowledgeBaseService;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
@@ -27,17 +28,30 @@ import java.util.List;
 public class DocumentController {
 
     private final DocumentService documentService;
+    private final KnowledgeBaseService knowledgeBaseService;
 
     /** Stores one PDF and starts processing. Uploading the same file again returns the existing document. */
     @PostMapping
-    public DocumentResponse upload(@RequestParam("file") MultipartFile file) {
-        return documentService.upload(file);
+    public DocumentResponse upload(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(required = false) Long knowledgeBaseId
+    ) {
+        checkKnowledgeBase(knowledgeBaseId);
+        DocumentResponse document = documentService.upload(file);
+        addToKnowledgeBase(knowledgeBaseId, document);
+        return document;
     }
 
     /** Up to 10 files, 50 MB together. A rejected file does not stop the others. */
     @PostMapping("/batch")
-    public List<UploadResult> uploadBatch(@RequestParam("files") List<MultipartFile> files) {
-        return documentService.uploadBatch(files);
+    public List<UploadResult> uploadBatch(
+            @RequestParam("files") List<MultipartFile> files,
+            @RequestParam(required = false) Long knowledgeBaseId
+    ) {
+        checkKnowledgeBase(knowledgeBaseId);
+        List<UploadResult> results = documentService.uploadBatch(files);
+        results.forEach(result -> addToKnowledgeBase(knowledgeBaseId, result.document()));
+        return results;
     }
 
     /** Newest first. The X-Has-More header says whether another page exists. */
@@ -69,5 +83,18 @@ public class DocumentController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long documentId) {
         documentService.delete(documentId);
+    }
+
+    /** Before the upload, so that nothing is stored for a knowledge base that does not exist. */
+    private void checkKnowledgeBase(Long knowledgeBaseId) {
+        if (knowledgeBaseId != null) {
+            knowledgeBaseService.assertOwned(knowledgeBaseId);
+        }
+    }
+
+    private void addToKnowledgeBase(Long knowledgeBaseId, DocumentResponse document) {
+        if (knowledgeBaseId != null && document != null) {
+            knowledgeBaseService.addDocument(knowledgeBaseId, document.id());
+        }
     }
 }
