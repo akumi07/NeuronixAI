@@ -1,6 +1,7 @@
 package com.neuronix.ratelimit;
 
 import com.neuronix.exception.TooManyRequestsException;
+import com.neuronix.store.InMemoryStore;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -10,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RateLimiterTest {
 
-    private final RateLimiter limiter = new RateLimiter();
+    private final RateLimiter limiter = new RateLimiter(new InMemoryStore());
 
     private void call(String key, Duration window) {
         limiter.check(key, 2, window);

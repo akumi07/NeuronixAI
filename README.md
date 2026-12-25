@@ -643,6 +643,14 @@ To add a kind of job, add a `JobType` and a `JobConsumer`. Jobs can run twice, s
 
 ---
 
+# Rate limits and Redis
+
+Limits per minute: 30 sign-in requests per IP address; per user 20 chat messages, 120 uploads and 300 requests in total. Beyond that the API answers 429 with a `Retry-After` header. The values are in `.env.example`.
+
+Counters and signed-out tokens are kept in Redis when `REDIS_URL` is set. Without it they stay in memory, which is fine for one server but is lost on a restart. If Redis fails, the app keeps working with its own memory. For local use, `docker compose up -d` starts Redis at `redis://localhost:6380`.
+
+---
+
 # Logs
 
 Every request has an id. It is in each log line of that request and in the `X-Correlation-Id` response header, and the ai-service uses the same id. To trace a problem, search both logs for it. Set `LOG_FORMAT=ecs` in production for JSON logs.

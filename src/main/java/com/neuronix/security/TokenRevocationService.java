@@ -1,27 +1,31 @@
 package com.neuronix.security;
 
+import com.neuronix.store.ExpiringStore;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Access tokens that were signed out before they expired. Kept in memory, so with several servers or after a
- * restart a signed-out token can live until it expires (15 minutes). Phase 3 moves this to Redis.
- */
+/** Access tokens that were signed out before they expired. Each one is remembered only until it expires. */
 @Service
+@RequiredArgsConstructor
 public class TokenRevocationService {
 
-    private final Map<String, Instant> revokedUntil = new ConcurrentHashMap<>();
+    private final ExpiringStore store;
 
     public void revoke(JwtService.AccessToken token) {
-        Instant now = Instant.now();
-        revokedUntil.values().removeIf(expiry -> expiry.isBefore(now));
-        revokedUntil.put(token.id(), token.expiresAt());
+        Duration remaining = Duration.between(Instant.now(), token.expiresAt());
+        if (remaining.toMillis() > 0) {
+            store.put(storeKey(token), remaining);
+        }
     }
 
     public boolean isRevoked(JwtService.AccessToken token) {
-        return revokedUntil.containsKey(token.id());
+        return store.contains(storeKey(token));
+    }
+
+    private static String storeKey(JwtService.AccessToken token) {
+        return "revoked:" + token.id();
     }
 }
