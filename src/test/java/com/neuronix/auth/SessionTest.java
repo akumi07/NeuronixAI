@@ -27,7 +27,6 @@ class SessionTest extends IntegrationTest {
     private JdbcTemplate jdbc;
     private String email;
     private Cookie cookie;
-    private String bearer;
 
     @BeforeEach
     void register() throws Exception {

@@ -633,6 +633,23 @@ Every error has the same shape, and `error` is a stable code:
 
 ---
 
+# Documents
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/documents` | Uploads one PDF (`file`, up to 10 MB) and starts processing |
+| `POST /api/v1/documents/batch` | Uploads up to 10 PDFs (`files`, 50 MB together). Returns one result per file |
+| `GET /api/v1/documents?page=0&size=100` | Newest first. The `X-Has-More` header says whether another page exists |
+| `GET /api/v1/documents/{id}` | One document with its status |
+| `POST /api/v1/documents/{id}/process` | Tries again after a failure or an interruption |
+| `DELETE /api/v1/documents/{id}` | Deletes the file, its text and its embeddings |
+
+The status goes from `QUEUED` to `PROCESSING` to `READY` or `FAILED` (then `failureReason` explains why). `UPLOADED` marks documents from before processing was automatic; start them with `/process`. Uploading the same file twice returns the existing document. Limits: `DOCUMENTS_MAX_PER_USER` and `DOCUMENTS_MAX_PAGES`.
+
+The AWS user needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket.
+
+---
+
 # AI / Agent Architecture
 
 NeuronixAI is designed around specialized AI agents.
