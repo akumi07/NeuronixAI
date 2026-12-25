@@ -659,6 +659,12 @@ A knowledge base is a named group of documents. A document can be in several of 
 | `GET /api/v1/knowledge-bases/{id}/documents` | Its documents |
 | `PUT`, `DELETE /api/v1/knowledge-bases/{id}/documents/{documentId}` | Add or remove one document |
 
+## Internal search API
+
+`POST /internal/v1/rag/retrieve` returns the passages that match a question, with document and page. Only the ai-service may call it, with the header `X-Internal-Token`. Both services need the same `INTERNAL_TOKEN` (at least 32 characters); without one, Java rejects every call. The contract is in `docs/contracts/ai-service.yaml`. Do not make `/internal/**` reachable from the internet.
+
+Searching needs pgvector 0.8 or later.
+
 ## File storage
 
 The AWS user needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket.

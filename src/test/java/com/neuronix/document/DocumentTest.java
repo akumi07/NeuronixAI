@@ -203,7 +203,6 @@ class DocumentTest extends IntegrationTest {
             "GET, /api/v1/documents/{id}",
             "DELETE, /api/v1/documents/{id}",
             "POST, /api/v1/documents/{id}/process",
-            "GET, /api/v1/rag/test/documents/{id}/search?question=x",
             "GET, /api/v1/rag/test/documents/{id}/ask?question=x"
     })
     void anotherUsersDocumentLooksMissing(String method, String path) throws Exception {

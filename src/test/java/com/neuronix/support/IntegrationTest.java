@@ -30,13 +30,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Runs the whole application against a real Postgres with pgvector. OpenAI, S3 and email are replaced, so no test
  * calls a paid or external service. All subclasses share one container and one application context.
  */
-@SpringBootTest
+@SpringBootTest(properties = "app.internal.token=" + IntegrationTest.INTERNAL_TOKEN)
 @AutoConfigureMockMvc
 @Import(TestDoubles.class)
 @ActiveProfiles({"test", "dev"})
 public abstract class IntegrationTest {
 
     protected static final String PASSWORD = "correct-horse-1";
+    protected static final String INTERNAL_TOKEN = "test-internal-token-0123456789abcdef";
 
     @ServiceConnection
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(

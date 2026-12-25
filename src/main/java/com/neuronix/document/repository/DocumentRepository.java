@@ -7,6 +7,8 @@ import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface DocumentRepository extends JpaRepository<Document, Long> {
@@ -16,6 +18,8 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
     Optional<Document> findByIdAndUserId(Long id, Long userId);
 
     Optional<Document> findByUserIdAndContentHash(Long userId, String contentHash);
+
+    List<Document> findByUserIdAndIdIn(Long userId, Collection<Long> ids);
 
     long countByUserId(Long userId);
 
