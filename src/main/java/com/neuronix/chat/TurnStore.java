@@ -12,6 +12,7 @@ import com.neuronix.exception.ConflictException;
 import com.neuronix.exception.ConversationNotFoundException;
 import com.neuronix.notification.NotificationEvent;
 import com.neuronix.notification.NotificationType;
+import com.neuronix.usage.UsageService;
 import com.neuronix.user.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -36,6 +37,7 @@ class TurnStore {
     /** Older messages are not sent to the agents, so the cost of a turn stays bounded. */
     private static final int HISTORY_LIMIT = 20;
     private static final int TITLE_LENGTH = 50;
+    private static final int CHARS_PER_TOKEN = 4;
     private static final Pattern CONTINUE = Pattern.compile(
             "\\s*(please\\s+)?(continue|go on|keep going|carry on|resume)(\\s+please)?[\\s.!]*", Pattern.CASE_INSENSITIVE);
     private static final Duration GRACE = Duration.ofMinutes(1);
@@ -43,12 +45,15 @@ class TurnStore {
     private final ConversationRepository conversations;
     private final MessageRepository messages;
     private final DocumentRepository documents;
+    private final AttachmentStore attachments;
+    private final UsageService usage;
     private final AiServiceProperties aiService;
     private final ApplicationEventPublisher events;
 
     /** The lock on the conversation makes sure that only one question at a time is answered in it. */
     @Transactional
     public Turn start(User user, ChatRequest request) {
+        usage.requireTokensLeft(user.getId());
         boolean isNew = request.conversationId() == null;
         Conversation conversation = isNew
                 ? conversations.save(new Conversation(user, titleFrom(request.message())))
@@ -58,6 +63,11 @@ class TurnStore {
                 conversation, Long.MAX_VALUE, PageRequest.of(0, HISTORY_LIMIT)).getContent();
         boolean resume = !newestFirst.isEmpty() && canContinue(newestFirst.getFirst())
                 && CONTINUE.matcher(request.message()).matches();
+
+        if (request.attachments() != null) {
+            attachments.replace(conversation.getId(), user.getId(), request.attachments());
+        }
+        List<Long> documentIds = attachments.readyDocuments(conversation.getId(), user.getId());
 
         conversation.updateTimestamp();
         Message question = messages.save(Message.question(conversation, request.message()));
@@ -69,7 +79,7 @@ class TurnStore {
                 .toList();
         return new Turn(
                 new TurnRequest(UUID.randomUUID().toString(), user.getId(), conversation.getId(), request.message(),
-                        request.agent(), List.of(), history, resume),
+                        request.agent(), documentIds, history, resume),
                 conversation.getTitle(), question.getId(), answer.getId(), isNew);
     }
 
@@ -94,6 +104,7 @@ class TurnStore {
                 .map(citation -> new AnswerDetails.Citation(citation.number(), citation.documentId(),
                         names.get(citation.documentId()), citation.page(), citation.snippet()))
                 .toList();
+        usage.add(turn.userId(), done.agent(), done.usage());
         return save(turn, answer -> answer.finish(
                 done.interrupted() ? MessageStatus.INTERRUPTED : MessageStatus.COMPLETED,
                 done.answer(), done.agent(), done.routeReason(),
@@ -103,9 +114,17 @@ class TurnStore {
     /** Keeps what there is. The user can continue later. */
     @Transactional
     public ChatResponse interrupt(Turn turn, TurnProgress progress) {
+        usage.add(turn.userId(), progress.getAgent(), estimate(turn, progress));
         return save(turn, answer -> answer.finish(MessageStatus.INTERRUPTED, progress.getText().toString(),
                 progress.getAgent(), progress.getRouteReason(),
                 new AnswerDetails(List.of(), List.of(), List.copyOf(progress.getStages()))));
+    }
+
+    /** A stopped turn does not report its usage. */
+    private static TurnEvent.Usage estimate(Turn turn, TurnProgress progress) {
+        long input = turn.request().message().length()
+                + turn.request().history().stream().mapToLong(past -> past.content().length()).sum();
+        return new TurnEvent.Usage(input / CHARS_PER_TOKEN, progress.getText().length() / CHARS_PER_TOKEN);
     }
 
     private ChatResponse save(Turn turn, Consumer<Message> change) {

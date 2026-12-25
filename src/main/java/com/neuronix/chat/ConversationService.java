@@ -1,5 +1,6 @@
 package com.neuronix.chat;
 
+import com.neuronix.chat.dto.Attachments;
 import com.neuronix.chat.dto.ConversationResponse;
 import com.neuronix.chat.dto.MessageResponse;
 import com.neuronix.exception.ConversationNotFoundException;
@@ -24,6 +25,7 @@ public class ConversationService {
     private final ConversationRepository conversationRepository;
     private final CurrentUserService currentUserService;
     private final MessageRepository messageRepository;
+    private final AttachmentStore attachments;
     private final RunningTurns runningTurns;
     private final JobPublisher jobs;
 
@@ -61,6 +63,10 @@ public class ConversationService {
         stop(conversationId);
         conversationRepository.delete(getOwnedConversation(conversationId));
         jobs.publish(JobType.FORGET_CONVERSATION, conversationId);
+    }
+
+    public Attachments getAttachments(Long conversationId) {
+        return attachments.find(getOwnedConversation(conversationId).getId());
     }
 
     public void stop(Long conversationId) {

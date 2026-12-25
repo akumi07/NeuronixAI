@@ -1,5 +1,6 @@
 package com.neuronix.chat;
 
+import com.neuronix.chat.dto.Attachments;
 import com.neuronix.chat.dto.ConversationResponse;
 import com.neuronix.chat.dto.MessageResponse;
 import com.neuronix.chat.dto.RenameConversationRequest;
@@ -61,6 +62,12 @@ public class ConversationController {
             @Valid @RequestBody RenameConversationRequest request
     ) {
         return conversationService.renameConversation(conversationId, request.title());
+    }
+
+    /** Change them with the next message. */
+    @GetMapping("/{conversationId}/attachments")
+    public Attachments getAttachments(@PathVariable Long conversationId) {
+        return conversationService.getAttachments(conversationId);
     }
 
     /** Stops the answer that is being written. What there is stays, and the message "continue" goes on with it. */
