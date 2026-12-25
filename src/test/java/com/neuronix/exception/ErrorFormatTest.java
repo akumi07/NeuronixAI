@@ -46,7 +46,7 @@ class ErrorFormatTest extends IntegrationTest {
     @Test
     void tokenIsRejectedAfterLogout() throws Exception {
         String bearer = registerAndGetBearer(uniqueEmail());
-        mvc.perform(post("/api/v1/auth/logout").header("Authorization", bearer)).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/auth/logout").header("Authorization", bearer)).andExpect(status().isNoContent());
 
         expectError(mvc.perform(get("/api/v1/users/me").header("Authorization", bearer)),
                 401, "UNAUTHORIZED", "/api/v1/users/me");
