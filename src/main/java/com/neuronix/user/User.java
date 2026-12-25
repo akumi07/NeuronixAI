@@ -23,6 +23,9 @@ public class User {
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified = true;
 
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
+
     public User() {
     }
 
@@ -54,6 +57,14 @@ public class User {
 
     public void setEmailVerified(boolean emailVerified) {
         this.emailVerified = emailVerified;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public void invalidateAccessTokens() {
+        tokenVersion++;
     }
 
     public void setEmail(String email) {

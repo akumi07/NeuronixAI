@@ -17,7 +17,7 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
 
     /** An account that was never verified can be registered again: nobody has proved they own the address. */
-    public void createUser(String email, String password, boolean verified) {
+    public User createUser(String email, String password, boolean verified) {
         User user = userRepository.findByEmail(email).orElseGet(User::new);
         if (user.getId() != null && user.isEmailVerified()) {
             throw new EmailAlreadyExistsException("Email is already registered");
@@ -25,7 +25,7 @@ public class UserService {
         User account = user.getId() != null ? user : new User(email, "");
         account.setPasswordHash(passwordEncoder.encode(password));
         account.setEmailVerified(verified);
-        userRepository.save(account);
+        return userRepository.save(account);
     }
 
     public Optional<User> findByEmail(String email) {
@@ -36,10 +36,13 @@ public class UserService {
         return toResponse(findUser(email));
     }
 
-    public void updatePassword(String email, String newPassword) {
-        User user = findUser(email);
+    public void updatePassword(User user, String newPassword) {
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         userRepository.save(user);
+    }
+
+    public boolean hasPassword(User user, String password) {
+        return passwordEncoder.matches(password, user.getPasswordHash());
     }
 
     private User findUser(String email) {
