@@ -1,20 +1,15 @@
 package com.neuronix.chat;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
+
 import java.util.Optional;
 
-import java.util.List;
+public interface MessageRepository extends JpaRepository<Message, Long> {
 
-public interface MessageRepository
-        extends JpaRepository<Message, Long> {
+    Slice<Message> findByConversationAndIdLessThanOrderByIdDesc(
+            Conversation conversation, Long beforeId, Pageable pageable);
 
-    List<Message> findByConversationOrderByCreatedAtAsc(
-            Conversation conversation
-    );
-
-
-    Optional<Message> findByIdAndConversation(
-            Long messageId,
-            Conversation conversation
-    );
+    Optional<Message> findByIdAndConversation(Long messageId, Conversation conversation);
 }

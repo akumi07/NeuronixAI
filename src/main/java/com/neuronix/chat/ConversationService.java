@@ -2,17 +2,17 @@ package com.neuronix.chat;
 
 import com.neuronix.chat.dto.ConversationResponse;
 import com.neuronix.chat.dto.MessageResponse;
-import com.neuronix.chat.dto.Update_titleConversationRequest;
 import com.neuronix.exception.ConversationNotFoundException;
-import com.neuronix.security.CurrentUserService;
-import com.neuronix.user.User;
-import jakarta.transaction.Transactional;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
 import com.neuronix.exception.MessageNotFoundException;
+import com.neuronix.security.CurrentUserService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.SliceImpl;
+import org.springframework.stereotype.Service;
 
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -22,124 +22,51 @@ public class ConversationService {
     private final CurrentUserService currentUserService;
     private final MessageRepository messageRepository;
 
-    public List<ConversationResponse> getMyConversations() {
-
-        User user = currentUserService.getCurrentUser();
-
-        List<Conversation> conversations =
-                conversationRepository.findByUserOrderByUpdatedAtDesc(user);
-
-        return conversations.stream()
-                .map(conversation -> new ConversationResponse(
-                        conversation.getId(),
-                        conversation.getTitle(),
-                        conversation.getCreatedAt(),
-                        conversation.getUpdatedAt()
-                ))
-                .collect(Collectors.toList());
-    }
-    public List<MessageResponse> getConversationMessages(Long conversationId) {
-
-        User user = currentUserService.getCurrentUser();
-
-        Conversation conversation = conversationRepository
-                .findByIdAndUser(conversationId, user)
-                .orElseThrow(() ->
-                        new ConversationNotFoundException(
-                                "Conversation not found"
-                        )
-
-                );
-
-        return messageRepository
-                .findByConversationOrderByCreatedAtAsc(conversation)
-                .stream()
-                .map(message -> new MessageResponse(
-                        message.getId(),
-                        message.getRole(),
-                        message.getContent(),
-                        message.getCreatedAt()
-                ))
-                .collect(Collectors.toList());
+    public Slice<ConversationResponse> getMyConversations(String query, int page, int size) {
+        return conversationRepository.findByUserAndTitleContainingIgnoreCaseOrderByUpdatedAtDescIdDesc(
+                currentUserService.getCurrentUser(), query.trim(), PageRequest.of(page, size)
+        ).map(ConversationService::toResponse);
     }
 
-    //get-message-by-id
-    public MessageResponse getMessageById(
-            Long conversationId,
-            Long messageId
-    ) {
-        User user = currentUserService.getCurrentUser();
-
-        Conversation conversation = conversationRepository
-                .findByIdAndUser(conversationId, user)
-                .orElseThrow(() ->
-                        new ConversationNotFoundException(
-                                "Conversation not found"
-                        )
-                );
-
-        Message message = messageRepository
-                .findByIdAndConversation(messageId, conversation)
-                .orElseThrow(() ->
-                        new MessageNotFoundException(
-                                "Message not found"
-                        )
-                );
-
-        return new MessageResponse(
-                message.getId(),
-                message.getRole(),
-                message.getContent(),
-                message.getCreatedAt()
-        );
+    public Slice<MessageResponse> getConversationMessages(Long conversationId, Long before, int size) {
+        Conversation conversation = getOwnedConversation(conversationId);
+        Pageable limit = PageRequest.of(0, size);
+        Slice<Message> newestFirst = messageRepository.findByConversationAndIdLessThanOrderByIdDesc(
+                conversation, before == null ? Long.MAX_VALUE : before, limit);
+        List<MessageResponse> oldestFirst = newestFirst.getContent().reversed().stream()
+                .map(ConversationService::toResponse)
+                .toList();
+        return new SliceImpl<>(oldestFirst, limit, newestFirst.hasNext());
     }
 
-    public ConversationResponse updateConversationTitle(
-            Long conversationId,
-            Update_titleConversationRequest request
-    ) {
-
-
-
-        User user = currentUserService.getCurrentUser();
-
-        Conversation conversation = conversationRepository
-                .findByIdAndUser(conversationId, user)
-                .orElseThrow(() ->
-                        new ConversationNotFoundException(
-                                "Conversation not found"
-                        )
-                );
-
-        conversation.updateTitle(request.getTitle());
-
-        Conversation updatedConversation =
-                conversationRepository.save(conversation);
-
-        return new ConversationResponse(
-                updatedConversation.getId(),
-                updatedConversation.getTitle(),
-                updatedConversation.getCreatedAt(),
-                updatedConversation.getUpdatedAt()
-        );
+    public MessageResponse getMessageById(Long conversationId, Long messageId) {
+        return messageRepository.findByIdAndConversation(messageId, getOwnedConversation(conversationId))
+                .map(ConversationService::toResponse)
+                .orElseThrow(() -> new MessageNotFoundException("Message not found"));
     }
 
-    //delete conversation
-    @Transactional
-    public String deleteConversation(Long conversationId) {
+    public ConversationResponse renameConversation(Long conversationId, String title) {
+        Conversation conversation = getOwnedConversation(conversationId);
+        conversation.updateTitle(title.trim());
+        return toResponse(conversationRepository.save(conversation));
+    }
 
-        User user = currentUserService.getCurrentUser();
+    public void deleteConversation(Long conversationId) {
+        conversationRepository.delete(getOwnedConversation(conversationId));
+    }
 
-        Conversation conversation = conversationRepository
-                .findByIdAndUser(conversationId, user)
-                .orElseThrow(() ->
-                        new ConversationNotFoundException(
-                                "Conversation not found"
-                        )
-                );
+    /** Someone else's conversation looks exactly like a missing one. */
+    Conversation getOwnedConversation(Long conversationId) {
+        return conversationRepository.findByIdAndUser(conversationId, currentUserService.getCurrentUser())
+                .orElseThrow(() -> new ConversationNotFoundException("Conversation not found"));
+    }
 
-        conversationRepository.delete(conversation);
+    private static ConversationResponse toResponse(Conversation conversation) {
+        return new ConversationResponse(conversation.getId(), conversation.getTitle(),
+                conversation.getCreatedAt(), conversation.getUpdatedAt());
+    }
 
-        return "Deletion successful";
+    private static MessageResponse toResponse(Message message) {
+        return new MessageResponse(message.getId(), message.getRole(), message.getContent(), message.getCreatedAt());
     }
 }
