@@ -19,7 +19,6 @@ import java.util.List;
 @RequiredArgsConstructor
 class InternalTokenFilter extends OncePerRequestFilter {
 
-
     private final InternalApiProperties properties;
 
     @Override

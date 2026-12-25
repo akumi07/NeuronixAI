@@ -56,6 +56,8 @@ public abstract class IntegrationTest {
     protected FakeEmbeddingModel embeddingModel;
     @Autowired
     protected InMemoryStorage storage;
+    @Autowired
+    protected FakeAgents agents;
     @MockitoBean
     protected EmailSender emailSender;
 

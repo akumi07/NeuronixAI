@@ -1,11 +1,39 @@
 package com.neuronix.chat.dto;
 
-import java.time.LocalDateTime;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.neuronix.agent.AgentName;
+import com.neuronix.agent.TurnEvent;
+import com.neuronix.chat.AnswerDetails;
+import com.neuronix.chat.Message;
+import com.neuronix.chat.MessageStatus;
 
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * @param agent       who answered, missing for messages of the user
+ * @param routeReason why this agent was chosen
+ * @param stages      finished steps of a task that several agents worked on
+ */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record MessageResponse(
         Long id,
         String role,
         String content,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        MessageStatus status,
+        AgentName agent,
+        String routeReason,
+        List<AnswerDetails.Citation> citations,
+        List<TurnEvent.Source> sources,
+        List<AgentName> stages
 ) {
+    public static MessageResponse of(Message message) {
+        AnswerDetails details = message.getDetails();
+        return new MessageResponse(message.getId(), message.getRole(), message.getContent(), message.getCreatedAt(),
+                message.getStatus(), message.getAgent(), message.getRouteReason(),
+                details == null ? null : details.citations(),
+                details == null ? null : details.sources(),
+                details == null ? null : details.stages());
+    }
 }
