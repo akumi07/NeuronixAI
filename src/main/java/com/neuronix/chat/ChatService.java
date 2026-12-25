@@ -121,6 +121,13 @@ public class ChatService {
 
     /** Whatever happens, the turn does not stay RUNNING. */
     private ChatResponse answer(Turn turn, RunningTurns.Running running, Consumer<TurnEvent> listener) {
+        ChatResponse response = runAndSave(turn, running, listener);
+        log.info("Answer {} in conversation {}: {} by {}", turn.answerId(), turn.conversationId(),
+                response.message().status(), response.message().agent());
+        return response;
+    }
+
+    private ChatResponse runAndSave(Turn turn, RunningTurns.Running running, Consumer<TurnEvent> listener) {
         TurnProgress progress = new TurnProgress(listener);
         TurnEvent.Done done;
         try {
