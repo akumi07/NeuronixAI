@@ -71,7 +71,7 @@ public class DocumentController {
         return documentService.get(documentId);
     }
 
-    /** Starts processing again after a failure, or for a document that has never been processed. */
+    /** Starts processing after it has failed for good, or for a document that has never been processed. */
     @PostMapping("/{documentId}/process")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public DocumentResponse process(@PathVariable Long documentId) {

@@ -633,6 +633,44 @@ Every error has the same shape, and `error` is a stable code:
 
 ---
 
+# Background jobs
+
+Slow work runs through a queue: the `jobs` table. A job is saved in the same transaction as the change that needs it, so a crash cannot lose it. After a restart, the server continues with unfinished jobs; one that was running is taken over within 2 minutes.
+
+A failed job is tried 5 times, with growing pauses (about 40 minutes in total). Then it stays in the table as `DEAD` and the document shows `FAILED`; the user can start it again. To see dead jobs: `SELECT * FROM jobs WHERE status = 'DEAD';`
+
+To add a kind of job, add a `JobType` and a `JobConsumer`. Jobs can run twice, so running one again must do no harm.
+
+---
+
+# Notifications
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/notifications?page=0&size=20` | Newest first. Kept for 90 days |
+| `GET /api/v1/notifications/unread-count` | `{"unread": 3}` |
+| `POST /api/v1/notifications/read?upToId=42` | Marks this one and all older ones as read |
+| `GET`, `PUT /api/v1/notifications/preferences` | `{"DOCUMENT_READY": true, "DOCUMENT_FAILED": true, "TASK_DONE": true}` |
+| `GET /api/v1/notifications/stream` | Server-Sent Events with the usual `Authorization` header |
+
+The stream ends after 10 minutes; connect again with a fresh token. Each connection starts with a `connected` event: read the list then, so nothing is missed. A stream only shows events of the server it is connected to. With several servers, other notifications appear at the next reconnect.
+
+---
+
+# Rate limits and Redis
+
+Limits per minute: 30 sign-in requests per IP address; per user 20 chat messages, 120 uploads and 300 requests in total. Beyond that the API answers 429 with a `Retry-After` header. The values are in `.env.example`.
+
+Counters and signed-out tokens are kept in Redis when `REDIS_URL` is set. Without it they stay in memory, which is fine for one server but is lost on a restart. If Redis fails, the app keeps working with its own memory. For local use, `docker compose up -d` starts Redis at `redis://localhost:6380`.
+
+---
+
+# Logs
+
+Every request has an id. It is in each log line of that request and in the `X-Correlation-Id` response header, and the ai-service uses the same id. To trace a problem, search both logs for it. Set `LOG_FORMAT=ecs` in production for JSON logs.
+
+---
+
 # Documents
 
 | Endpoint | Purpose |
@@ -641,7 +679,7 @@ Every error has the same shape, and `error` is a stable code:
 | `POST /api/v1/documents/batch` | Uploads up to 10 PDFs (`files`, 50 MB together). Returns one result per file |
 | `GET /api/v1/documents?page=0&size=100` | Newest first. The `X-Has-More` header says whether another page exists |
 | `GET /api/v1/documents/{id}` | One document with its status |
-| `POST /api/v1/documents/{id}/process` | Tries again after a failure or an interruption |
+| `POST /api/v1/documents/{id}/process` | Tries again after a failure |
 | `DELETE /api/v1/documents/{id}` | Deletes the file, its text and its embeddings |
 
 The status goes from `QUEUED` to `PROCESSING` to `READY` or `FAILED` (then `failureReason` explains why). `UPLOADED` marks documents from before processing was automatic; start them with `/process`. Uploading the same file twice returns the existing document. Limits: `DOCUMENTS_MAX_PER_USER` and `DOCUMENTS_MAX_PAGES`.
