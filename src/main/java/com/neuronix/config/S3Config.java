@@ -9,9 +9,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 public class S3Config {
 
     @Bean
-    public S3Client s3Client() {
-        return S3Client.builder()
-                .region(Region.EU_NORTH_1)
-                .build();
+    public S3Client s3Client(StorageProperties properties) {
+        return S3Client.builder().region(Region.of(properties.region())).build();
     }
 }

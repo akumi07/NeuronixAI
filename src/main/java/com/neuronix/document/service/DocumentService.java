@@ -3,96 +3,87 @@ package com.neuronix.document.service;
 import com.neuronix.document.dto.DocumentResponse;
 import com.neuronix.document.entity.Document;
 import com.neuronix.document.repository.DocumentRepository;
+import com.neuronix.exception.BadRequestException;
+import com.neuronix.security.CurrentUserService;
 import com.neuronix.user.User;
-import com.neuronix.user.UserRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class DocumentService {
 
+    private static final String PDF_TYPE = "application/pdf";
+    private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(StandardCharsets.US_ASCII);
+    private static final int MAX_NAME_LENGTH = 255;
+
     private final DocumentRepository documentRepository;
-    private final UserRepository userRepository;
+    private final CurrentUserService currentUserService;
     private final S3StorageService s3StorageService;
 
     public DocumentResponse uploadDocument(MultipartFile file) {
+        requirePdf(file);
+        User user = currentUserService.getCurrentUser();
 
-        if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("File must not be empty");
-        }
+        // The name a user chose never becomes part of a storage path.
+        String objectKey = "users/%d/documents/%s.pdf".formatted(user.getId(), UUID.randomUUID());
+        s3StorageService.uploadFile(file, objectKey, PDF_TYPE);
 
-        String contentType = file.getContentType();
-        String fileName = file.getOriginalFilename();
-
-        if (fileName == null || !fileName.toLowerCase().endsWith(".pdf")) {
-            throw new IllegalArgumentException("Only PDF files are supported");
-        }
-
-        if (contentType != null
-                && !contentType.equalsIgnoreCase("application/pdf")
-                && !contentType.equalsIgnoreCase("application/octet-stream")) {
-            throw new IllegalArgumentException("Only PDF files are supported");
-        }
-
-        Authentication authentication =
-                SecurityContextHolder.getContext().getAuthentication();
-
-        String email = authentication.getName();
-
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Authenticated user not found")
-                );
-
-        /*
-         * Generate a unique S3 object key.
-         *
-         * Example:
-         * users/1/documents/550e8400-e29b-41d4-a716-446655440000-Akash_Mishra_SDE_Resume.pdf
-         */
-        String objectKey =
-                "users/" +
-                        user.getId() +
-                        "/documents/" +
-                        UUID.randomUUID() +
-                        "-" +
-                        fileName;
-
-        // Upload actual PDF to S3
-        String storagePath =
-                s3StorageService.uploadFile(file, objectKey);
-
-        // Save document metadata in PostgreSQL
         Document document = new Document();
-
         document.setUser(user);
-        document.setFileName(fileName);
-        document.setFileType(
-                contentType != null ? contentType : "application/pdf"
-        );
+        document.setFileName(cleanName(file.getOriginalFilename()));
+        document.setFileType(PDF_TYPE);
         document.setFileSize(file.getSize());
-        document.setStoragePath(storagePath);
+        document.setStoragePath(objectKey);
         document.setStatus("UPLOADED");
         document.setCreatedAt(LocalDateTime.now());
-        document.setUpdatedAt(LocalDateTime.now());
+        document.setUpdatedAt(document.getCreatedAt());
+        return toResponse(documentRepository.save(document));
+    }
 
-        Document savedDocument = documentRepository.save(document);
+    /** The declared type and extension come from the client, so the content decides. */
+    private static void requirePdf(MultipartFile file) {
+        if (file.isEmpty()) {
+            throw new BadRequestException("File must not be empty");
+        }
+        try (InputStream content = file.getInputStream()) {
+            if (!Arrays.equals(content.readNBytes(PDF_SIGNATURE.length), PDF_SIGNATURE)) {
+                throw new BadRequestException("Only PDF files are supported");
+            }
+        } catch (IOException exception) {
+            throw new BadRequestException("The file could not be read");
+        }
+    }
 
+    /** Drops any folder part and control characters. */
+    static String cleanName(String original) {
+        String name = original == null ? "" : original
+                .substring(Math.max(original.lastIndexOf('/'), original.lastIndexOf('\\')) + 1)
+                .replaceAll("\\p{Cntrl}", "")
+                .trim();
+        if (name.isEmpty()) {
+            return "document.pdf";
+        }
+        return name.length() > MAX_NAME_LENGTH ? name.substring(name.length() - MAX_NAME_LENGTH) : name;
+    }
+
+    private static DocumentResponse toResponse(Document document) {
         return DocumentResponse.builder()
-                .id(savedDocument.getId())
-                .fileName(savedDocument.getFileName())
-                .fileType(savedDocument.getFileType())
-                .fileSize(savedDocument.getFileSize())
-                .status(savedDocument.getStatus())
-                .createdAt(savedDocument.getCreatedAt())
-                .updatedAt(savedDocument.getUpdatedAt())
+                .id(document.getId())
+                .fileName(document.getFileName())
+                .fileType(document.getFileType())
+                .fileSize(document.getFileSize())
+                .status(document.getStatus())
+                .createdAt(document.getCreatedAt())
+                .updatedAt(document.getUpdatedAt())
                 .build();
     }
 }

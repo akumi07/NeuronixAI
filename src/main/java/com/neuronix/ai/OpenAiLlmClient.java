@@ -1,5 +1,6 @@
 package com.neuronix.ai;
 
+import com.neuronix.exception.AiUnavailableException;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.stereotype.Component;
@@ -14,15 +15,18 @@ public class OpenAiLlmClient implements LlmClient {
     public OpenAiLlmClient(ChatClient.Builder builder) {
         this.chatClient = builder.build();
     }
-    // rag task will start
 
     @Override
     public String generateResponse(List<Message> messages) {
 
-        return chatClient
-                .prompt()
-                .messages(messages)
-                .call()
-                .content();
+        try {
+            return chatClient
+                    .prompt()
+                    .messages(messages)
+                    .call()
+                    .content();
+        } catch (RuntimeException exception) {
+            throw new AiUnavailableException(exception);
+        }
     }
 }

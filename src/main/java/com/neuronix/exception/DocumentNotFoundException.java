@@ -1,8 +1,10 @@
 package com.neuronix.exception;
 
-public class DocumentNotFoundException extends RuntimeException {
+import org.springframework.http.HttpStatus;
+
+public class DocumentNotFoundException extends ApiException {
 
     public DocumentNotFoundException(Long documentId) {
-        super("Document not found: " + documentId);
+        super(HttpStatus.NOT_FOUND, "DOCUMENT_NOT_FOUND", "Document not found: " + documentId);
     }
 }
