@@ -5,7 +5,6 @@ import com.neuronix.exception.InvalidCredentialsException;
 import com.neuronix.security.JwtService;
 import com.neuronix.security.TokenRevocationService;
 import com.neuronix.user.UserService;
-import com.neuronix.user.dto.CreateUserRequest;
 import com.neuronix.user.dto.UserResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -49,10 +48,8 @@ public class AuthService {
     public AuthResponse register(RegisterRequest request) {
 
         UserResponse user = userService.createUser(
-                new CreateUserRequest(
-                        request.email(),
-                        request.password()
-                )
+                request.email(),
+                request.password()
         );
 
         String token = jwtService.generateToken(user.email());

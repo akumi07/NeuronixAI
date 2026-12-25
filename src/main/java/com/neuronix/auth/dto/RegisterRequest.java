@@ -1,8 +1,8 @@
 package com.neuronix.auth.dto;
 
+import com.neuronix.validation.Password;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 
 public record RegisterRequest(
 
@@ -10,8 +10,7 @@ public record RegisterRequest(
         @Email(message = "Invalid email format")
         String email,
 
-        @NotBlank(message = "Password is required")
-        @Size(min = 8, message = "Password must contain at least 8 characters")
+        @Password
         String password
 
 ) {

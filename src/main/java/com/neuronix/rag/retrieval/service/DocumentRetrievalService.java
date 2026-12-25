@@ -13,6 +13,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DocumentRetrievalService {
 
+    private static final int MAX_TOP_K = 20;
+
     private final EmbeddingService embeddingService;
     private final DocumentRetrievalRepository documentRetrievalRepository;
 
@@ -28,9 +30,9 @@ public class DocumentRetrievalService {
             );
         }
 
-        if (topK <= 0) {
+        if (topK < 1 || topK > MAX_TOP_K) {
             throw new BadRequestException(
-                    "topK must be greater than zero"
+                    "topK must be between 1 and 20"
             );
         }
 

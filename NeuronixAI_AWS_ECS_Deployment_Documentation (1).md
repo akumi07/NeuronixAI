@@ -78,7 +78,7 @@ and connects to Neon PostgreSQL.
 The production database URL used in AWS is:
 
 ``` text
-jdbc:postgresql://ep-sweet-block-ayyq664g-pooler.c-5.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+jdbc:postgresql://<NEON_HOST>/neondb?sslmode=require&channel_binding=require
 ```
 
 The important requirement is that the Spring datasource URL starts with:
@@ -149,7 +149,7 @@ The policy created for the production secret was:
       "Sid": "ReadNeuronixProductionSecret",
       "Effect": "Allow",
       "Action": "secretsmanager:GetSecretValue",
-      "Resource": "arn:aws:secretsmanager:eu-north-1:738063493000:secret:neuronix/production-DGTDIn"
+      "Resource": "arn:aws:secretsmanager:eu-north-1:<AWS_ACCOUNT_ID>:secret:neuronix/production-<SUFFIX>"
     }
   ]
 }
@@ -172,7 +172,7 @@ unable to retrieve secret from Secrets Manager
 
 AccessDeniedException:
 User:
-arn:aws:sts::738063493000:assumed-role/ecsTaskExecutionRole/...
+arn:aws:sts::<AWS_ACCOUNT_ID>:assumed-role/ecsTaskExecutionRole/...
 
 is not authorized to perform:
 secretsmanager:GetSecretValue
@@ -238,7 +238,7 @@ as a valid JDBC URL.
 We changed `DB_URL` to:
 
 ``` text
-jdbc:postgresql://ep-sweet-block-ayyq664g-pooler.c-5.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+jdbc:postgresql://<NEON_HOST>/neondb?sslmode=require&channel_binding=require
 ```
 
 Then we created a new ECS task definition revision and redeployed.
@@ -293,7 +293,7 @@ Status: Running
 with:
 
 ``` text
-Public IP: 13.61.151.72
+Public IP: <PUBLIC_IP>
 Port mapping: 8080:8080
 ```
 
@@ -404,7 +404,7 @@ Running
 The backend became reachable through:
 
 ``` text
-http://13.61.151.72:8080
+http://<PUBLIC_IP>:8080
 ```
 
 The health endpoint:
@@ -813,7 +813,7 @@ Compute:
 ECS Fargate
 
 ECS Service:
-neuronix-task-service-a5qqus16
+neuronix-task-service-<SUFFIX>
 
 Container:
 neuronix-backend
@@ -834,7 +834,7 @@ Database:
 Neon PostgreSQL
 
 Current public endpoint:
-http://13.61.151.72:8080
+http://<PUBLIC_IP>:8080
 
 Health endpoint:
 /actuator/health
