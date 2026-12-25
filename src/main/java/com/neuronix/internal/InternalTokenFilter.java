@@ -19,14 +19,12 @@ import java.util.List;
 @RequiredArgsConstructor
 class InternalTokenFilter extends OncePerRequestFilter {
 
-    static final String TOKEN_HEADER = "X-Internal-Token";
-
     private final InternalApiProperties properties;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (isValid(request.getHeader(TOKEN_HEADER))) {
+        if (isValid(request.getHeader(InternalApiProperties.HEADER))) {
             SecurityContextHolder.getContext().setAuthentication(
                     UsernamePasswordAuthenticationToken.authenticated("ai-service", null, List.of()));
         }

@@ -1,5 +1,6 @@
 package com.neuronix.chat;
 
+import com.neuronix.chat.dto.Attachments;
 import com.neuronix.chat.dto.ConversationResponse;
 import com.neuronix.chat.dto.MessageResponse;
 import com.neuronix.chat.dto.RenameConversationRequest;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -60,6 +62,19 @@ public class ConversationController {
             @Valid @RequestBody RenameConversationRequest request
     ) {
         return conversationService.renameConversation(conversationId, request.title());
+    }
+
+    /** Change them with the next message. */
+    @GetMapping("/{conversationId}/attachments")
+    public Attachments getAttachments(@PathVariable Long conversationId) {
+        return conversationService.getAttachments(conversationId);
+    }
+
+    /** Stops the answer that is being written. What there is stays, and the message "continue" goes on with it. */
+    @PostMapping("/{conversationId}/stop")
+    public ResponseEntity<Void> stop(@PathVariable Long conversationId) {
+        conversationService.stop(conversationId);
+        return ResponseEntity.noContent().build();
     }
 
     /** The second path is the old one; it goes away once the frontend no longer uses it. */

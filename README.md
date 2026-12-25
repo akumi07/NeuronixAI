@@ -633,6 +633,34 @@ Every error has the same shape, and `error` is a stable code:
 
 ---
 
+# Chat and agents
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/chat` | Sends a message and returns the whole answer |
+| `POST /api/v1/chat/stream` | The same as Server-Sent Events |
+| `POST /api/v1/conversations/{id}/stop` | Stops the running answer. What was written stays |
+| `GET /api/v1/conversations/{id}/attachments` | What the agents may read in this chat |
+| `GET /api/v1/usage` | Tokens and messages of the last 24 hours, stored documents, and the limits |
+
+```json
+{"conversationId": 5, "message": "How many vacation days do I get?", "agent": "knowledge",
+ "attachments": {"knowledgeBaseIds": [2], "documentIds": []}}
+```
+
+- Only `message` is required. Without `agent` (`general`, `knowledge`, `planning`, `coding`, `research`), NeuronixAI
+  chooses one. `attachments` stay with the conversation until a message changes them.
+- The stream sends `start`, then `route`, `stage`, `tool` and `token` while the agents work, and `done` or `error` at the
+  end.
+- If the browser leaves, the task goes on and the user gets a `TASK_DONE` notification.
+- An answer with the status `INTERRUPTED` can be continued: send the message `continue`.
+
+The agents run in the [ai-service](https://github.com/akumi07/NeuronixAi-pythonservice). To use them, start it, give both
+services the same `INTERNAL_TOKEN` and set `AI_ORCHESTRATOR_ENABLED=true`. While it is `false`, chat uses a single model
+without agents or documents. Both sides follow `docs/contracts/ai-service.yaml`.
+
+---
+
 # Background jobs
 
 Slow work runs through a queue: the `jobs` table. A job is saved in the same transaction as the change that needs it, so a crash cannot lose it. After a restart, the server continues with unfinished jobs; one that was running is taken over within 2 minutes.

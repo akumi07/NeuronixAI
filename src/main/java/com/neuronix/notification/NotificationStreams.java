@@ -1,6 +1,7 @@
 package com.neuronix.notification;
 
-import jakarta.annotation.PreDestroy;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -67,7 +68,8 @@ class NotificationStreams {
         return byUser.getOrDefault(userId, List.of()).size();
     }
 
-    @PreDestroy
+    /** Before the web server waits for open requests, so that it can stop quickly. */
+    @EventListener(ContextClosedEvent.class)
     void stop() {
         sender.shutdownNow();
         byUser.values().forEach(emitters -> emitters.forEach(SseEmitter::complete));

@@ -3,6 +3,6 @@ package com.neuronix.notification;
 public enum NotificationType {
     DOCUMENT_READY,
     DOCUMENT_FAILED,
-    /** Used from Phase 4, when agents run longer tasks. */
+    /** An answer was finished after the user had left the page. */
     TASK_DONE
 }
