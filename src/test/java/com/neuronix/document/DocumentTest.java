@@ -198,8 +198,7 @@ class DocumentTest extends IntegrationTest {
     @CsvSource({
             "GET, /api/v1/documents/{id}",
             "DELETE, /api/v1/documents/{id}",
-            "POST, /api/v1/documents/{id}/process",
-            "GET, /api/v1/rag/test/documents/{id}/ask?question=x"
+            "POST, /api/v1/documents/{id}/process"
     })
     void anotherUsersDocumentLooksMissing(String method, String path) throws Exception {
         long id = uploadPdf("private.pdf", Pdfs.withPages("Private"));

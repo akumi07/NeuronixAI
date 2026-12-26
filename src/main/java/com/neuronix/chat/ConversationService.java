@@ -65,6 +65,11 @@ public class ConversationService {
         jobs.publish(JobType.FORGET_CONVERSATION, conversationId);
     }
 
+    @Transactional
+    public void deleteAll() {
+        conversationRepository.findIdsByUser(currentUserService.getCurrentUser()).forEach(this::deleteConversation);
+    }
+
     public Attachments getAttachments(Long conversationId) {
         return attachments.find(getOwnedConversation(conversationId).getId());
     }
