@@ -2,6 +2,7 @@ package com.neuronix.job;
 
 import com.neuronix.config.CorrelationIdFilter;
 import jakarta.annotation.PreDestroy;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -37,16 +38,18 @@ class JobWorker {
     private final JobProperties properties;
     /** Looked up late, because consumers may themselves publish jobs. */
     private final ObjectProvider<JobConsumer> consumers;
+    private final MeterRegistry metrics;
     private final ThreadPoolExecutor threads;
     private final ScheduledExecutorService timer =
             Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("job-timer").daemon().factory());
     private ScheduledFuture<?> nextWake;
     private volatile boolean stopped;
 
-    JobWorker(JobStore store, JobProperties properties, ObjectProvider<JobConsumer> consumers) {
+    JobWorker(JobStore store, JobProperties properties, ObjectProvider<JobConsumer> consumers, MeterRegistry metrics) {
         this.store = store;
         this.properties = properties;
         this.consumers = consumers;
+        this.metrics = metrics;
         // One run can wait in line. It starts after a current one ends, so it sees every job saved until then, and
         // further wake-ups can be dropped.
         this.threads = new ThreadPoolExecutor(properties.workers(), properties.workers(), 0, TimeUnit.SECONDS,
@@ -106,6 +109,7 @@ class JobWorker {
             try {
                 consumer.run(job.subjectId());
                 store.finish(job);
+                count(job, "finished");
             } catch (RuntimeException exception) {
                 if (!stopped) {
                     handleFailure(job, consumer, exception);
@@ -126,6 +130,7 @@ class JobWorker {
         log.warn("{} {} failed, attempt {} of {}. Next try in {}",
                 job.type(), job.subjectId(), job.attempts(), properties.maxAttempts(), delay, exception);
         store.retryLater(job, delay, describe(exception));
+        count(job, "retried");
     }
 
     private void giveUp(Job job, JobConsumer consumer, RuntimeException exception) {
@@ -133,7 +138,12 @@ class JobWorker {
                 job.type(), job.subjectId(), job.id(), exception);
         if (store.markDead(job, describe(exception))) {
             consumer.giveUp(job.subjectId(), exception);
+            count(job, "dead");
         }
+    }
+
+    private void count(Job job, String result) {
+        metrics.counter("neuronix.jobs", "type", job.type().name(), "result", result).increment();
     }
 
     private void renewQuietly(Job job) {

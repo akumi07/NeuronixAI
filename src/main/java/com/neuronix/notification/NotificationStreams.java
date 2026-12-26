@@ -1,5 +1,7 @@
 package com.neuronix.notification;
 
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
@@ -34,7 +36,11 @@ class NotificationStreams {
     private final ScheduledExecutorService sender =
             Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().name("sse").daemon().factory());
 
-    NotificationStreams() {
+    NotificationStreams(MeterRegistry metrics) {
+        Gauge.builder("neuronix.notifications.connections", byUser,
+                        users -> users.values().stream().mapToInt(List::size).sum())
+                .description("Open browser connections for live notifications")
+                .register(metrics);
         sender.scheduleWithFixedDelay(() -> byUser.forEach((userId, emitters) -> emitters.forEach(
                         emitter -> send(userId, emitter, SseEmitter.event().comment("keep-alive")))),
                 HEARTBEAT.toSeconds(), HEARTBEAT.toSeconds(), TimeUnit.SECONDS);

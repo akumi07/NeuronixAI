@@ -19,5 +19,38 @@ services:
     ports:
       - "6380:6379"
 
+  # Only with: docker compose --profile monitoring up -d
+  # Both need METRICS_TOKEN, the same value as in the backend and the ai-service.
+  prometheus:
+    image: prom/prometheus:v3.9.1
+    container_name: neuronix-prometheus
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:9090:9090"
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    secrets: [metrics_token]
+    volumes:
+      - ./docker/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:12.4.0
+    container_name: neuronix-grafana
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/dashboard.json
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./docker/monitoring/dashboard.json:/etc/grafana/dashboards/dashboard.json:ro
+      - ./docker/monitoring/grafana-provisioning.yml:/etc/grafana/provisioning/dashboards/neuronix.yml:ro
+      - ./docker/monitoring/grafana-datasource.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+
+secrets:
+  metrics_token:
+    environment: METRICS_TOKEN
+
 volumes:
   postgres_data:

@@ -10,6 +10,8 @@ import com.neuronix.exception.ApiException;
 import com.neuronix.exception.ErrorResponse;
 import com.neuronix.security.CurrentUserService;
 import com.neuronix.user.User;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,6 +47,7 @@ public class ChatService {
     private final RunningTurns runningTurns;
     private final CurrentUserService currentUserService;
     private final AiServiceProperties aiService;
+    private final MeterRegistry metrics;
     private final ExecutorService turnThreads =
             Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("turn-", 0).factory());
     private final ScheduledExecutorService keepAlive =
@@ -121,10 +125,26 @@ public class ChatService {
 
     /** Whatever happens, the turn does not stay RUNNING. */
     private ChatResponse answer(Turn turn, RunningTurns.Running running, Consumer<TurnEvent> listener) {
-        ChatResponse response = runAndSave(turn, running, listener);
+        Timer.Sample time = Timer.start(metrics);
+        ChatResponse response;
+        try {
+            response = runAndSave(turn, running, listener);
+        } catch (RuntimeException exception) {
+            record(time, "failed", null);
+            throw exception;
+        }
+        record(time, response.message().status().name().toLowerCase(Locale.ROOT), response.message().agent());
         log.info("Answer {} in conversation {}: {} by {}", turn.answerId(), turn.conversationId(),
                 response.message().status(), response.message().agent());
         return response;
+    }
+
+    private void record(Timer.Sample time, String outcome, Object agent) {
+        time.stop(Timer.builder("neuronix.chat.turns")
+                .description("Answers, as the user sees them")
+                .tag("outcome", outcome)
+                .tag("agent", agent == null ? "none" : agent.toString().toLowerCase(Locale.ROOT))
+                .register(metrics));
     }
 
     private ChatResponse runAndSave(Turn turn, RunningTurns.Running running, Consumer<TurnEvent> listener) {

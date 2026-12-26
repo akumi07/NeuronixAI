@@ -351,6 +351,8 @@ Expected response:
 
 If the response is `UP`, the local backend is running successfully.
 
+For a hosting platform there are two more addresses: `/actuator/health/liveness` (restart the app if this fails) and `/actuator/health/readiness` (send no traffic while this fails). They don't ask the database, so a serverless database can sleep. `/actuator/health` does ask it; don't call that one regularly.
+
 ---
 
 # Development Workflow
@@ -697,6 +699,20 @@ Counters and signed-out tokens are kept in Redis when `REDIS_URL` is set. Withou
 # Logs
 
 Every request has an id. It is in each log line of that request and in the `X-Correlation-Id` response header, and the ai-service uses the same id. To trace a problem, search both logs for it. Set `LOG_FORMAT=ecs` in production for JSON logs.
+
+---
+
+# Monitoring
+
+`GET /actuator/prometheus` shows numbers for Prometheus: answers, processed PDFs, background jobs, requests, memory and database connections. It needs `METRICS_TOKEN` as a bearer token, and rejects every request while that is blank. The ai-service offers its own numbers at `/metrics` (chosen agents, tokens, estimated cost).
+
+To see both in a dashboard on your computer:
+
+1. Create a token with `openssl rand -hex 32` and set it as `METRICS_TOKEN` in the `.env` of the backend and of the ai-service. Start both.
+2. Run `docker compose --profile monitoring up -d` here. Compose reads the token from `.env`.
+3. Open http://localhost:3000 and sign in as `admin` with the password `admin`, or the one in `GRAFANA_PASSWORD`.
+
+The dashboard is `docker/monitoring/dashboard.json`. It can be imported into any Grafana, also the free cloud version.
 
 ---
 

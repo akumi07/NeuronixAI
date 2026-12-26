@@ -2,6 +2,8 @@ package com.neuronix.chat;
 
 import com.neuronix.agent.TurnControl;
 import com.neuronix.exception.TooManyRequestsException;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -29,6 +31,16 @@ class RunningTurns {
     }
 
     private final Set<Running> running = new HashSet<>();
+
+    RunningTurns(MeterRegistry metrics) {
+        Gauge.builder("neuronix.chat.running", this, RunningTurns::count)
+                .description("Answers being written now")
+                .register(metrics);
+    }
+
+    private synchronized int count() {
+        return running.size();
+    }
 
     synchronized Running begin(Long userId) {
         if (running.stream().filter(turn -> turn.userId.equals(userId)).count() >= MAX_PER_USER) {
