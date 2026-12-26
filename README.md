@@ -715,6 +715,12 @@ To see the logs: `docker compose logs -f backend ai-service`. To stop: `docker c
 
 ---
 
+# Deployment
+
+[DEPLOYMENT.md](DEPLOYMENT.md) describes the hosting options with their costs, all steps, and how to go back to an earlier version. `.github/workflows/deploy.yml` puts every merge into `main` online once the repository variables for Google Cloud are set; until then it does nothing. `scripts/smoke-test.sh` checks a deployed app.
+
+---
+
 # Monitoring
 
 `GET /actuator/prometheus` shows numbers for Prometheus: answers, processed PDFs, background jobs, requests, memory and database connections. It needs `METRICS_TOKEN` as a bearer token, and rejects every request while that is blank. The ai-service offers its own numbers at `/metrics` (chosen agents, tokens, estimated cost).
