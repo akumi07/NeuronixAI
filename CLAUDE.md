@@ -1,55 +1,40 @@
 # NeuronixAI backend
 
-Spring Boot REST API for NeuronixAI: JWT authentication, chat conversations backed by OpenAI (Spring AI), and document RAG (PDF upload to S3, chunking, pgvector embeddings, retrieval and answering).
+Spring Boot REST API for NeuronixAI: accounts, chats, documents with vector search, background jobs, notifications and limits. The agents run in a separate Python service. `README.md` explains the architecture, the settings and how to run everything.
 
-The frontend is a separate repo: `D:\Neuronix\frontend\NeuronixAi-frontend` (github.com/akumi07/NeuronixAi-frontend).
+Other repositories: github.com/akumi07/NeuronixAi-pythonservice (ai-service) and github.com/akumi07/NeuronixAi-frontend.
 
 ## Stack
-- Java 21, Spring Boot 4.0.7, Maven (use the wrapper)
-- Spring AI 2.0 with OpenAI (chat: gpt-4o-mini, embeddings: text-embedding-3-small, 1536 dimensions)
-- PostgreSQL with pgvector, Flyway, Spring Data JPA (`ddl-auto=validate`)
-- AWS S3 (bucket `neuronix-ai-documents`, region eu-north-1), PDFBox, jjwt (HS256)
+- Java 21, Spring Boot 4, Maven (use the wrapper)
+- PostgreSQL with pgvector 0.8 or later, Flyway, Spring Data JPA (`ddl-auto=validate`) and plain SQL
+- Spring AI with OpenAI (embeddings: text-embedding-3-small, 1536 dimensions; chat only while the ai-service is turned off)
+- S3-compatible storage, PDFBox, jjwt (HS256), optional Redis
 
 ## Build and test
 ```
-.\mvnw.cmd clean verify          # Windows: build + tests
-./mvnw clean verify              # macOS / Linux
-.\mvnw.cmd test                  # tests only
-.\mvnw.cmd spring-boot:run       # run locally (port 8080)
+.\mvnw.cmd verify                # Windows: build + tests
+./mvnw verify                    # macOS / Linux
+.\mvnw.cmd spring-boot:run       # run locally (port 8080), needs the settings from .env.example
 ```
-`NeuronixBackendApplicationTests.contextLoads` starts the full context, so it needs these environment variables and a reachable Postgres with pgvector:
-`DB_URL` (must start with `jdbc:`), `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (32+ bytes), `OPENAI_API_KEY`.
-S3 calls also need AWS credentials (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` or a profile).
-Health check: `GET http://localhost:8080/actuator/health`.
+Docker must be running: the tests start their own PostgreSQL. They need no keys or settings.
 
 ## Package structure (`com.neuronix`)
-- `ai` – `LlmClient` abstraction and its OpenAI implementation
-- `auth` – register / login / logout / password endpoints and DTOs
-- `chat` – conversations and messages (entities, repositories, services, controllers)
-- `config` – `SecurityConfig`, `S3Config`
-- `document` – document upload and storage (controller, dto, entity, repository, service)
-- `exception` – domain exceptions and `GlobalExceptionHandler`
-- `rag` – chunking, embeddings, retrieval and RAG answering (controller, embedding, retrieval, service)
-- `security` – JWT service and filter, user details, current user, token revocation
-- `user` – user entity, repository, service, controller
-
-## Flyway migrations (`src/main/resources/db/migration`)
-- V1 create users table
-- V2 create conversations table
-- V3 create messages table
-- V4 create documents table
-- V5 create document_chunks table
-- V6 add embeddings (`vector(1536)`) to document_chunks (requires the pgvector extension)
+- `auth`, `session`, `otp`, `security`: sign-in, refresh tokens, one-time codes, JWT
+- `chat`, `agent`: conversations, live answers, the call to the ai-service
+- `document`, `rag`, `knowledgebase`: uploads, processing, search, groups of documents
+- `job`, `notification`: background queue, saved and live notifications
+- `ratelimit`, `store`, `usage`: limits
+- `internal`: search API for the ai-service
+- `config`, `exception`: settings, filter chains, one error format
 
 ## NeuronixAI rules
 - One ticket, one branch, one PR: feature/S1-02-short-name.
 - Never commit .env, .venv, target/, .DS_Store, keys or tokens.
 - Never force-push, rewrite history, or delete shared branches. Never push or merge without asking.
-- Flyway: never edit a merged migration; ask for the next V number before creating one.
+- Flyway: never edit a merged migration; ask for the next V number before creating one. V15 is the latest.
 - Public API contracts don't change without lead approval.
+- `docs/contracts/ai-service.yaml`, the Java records and `app/contracts.py` in the ai-service change together.
 - Python deps only via uv add; commit pyproject.toml and uv.lock together.
 - Python never rebuilds RAG; document questions go to the Java RAG API.
 - A ticket is done only with evidence: build output, test counts, and anything not run stated.
-
-## Deferred security work (fix before production)
-- SEC-01 to SEC-12 from the team plan; the main one is that forgot-password returns an access token.
+- Open security points are in `SECURITY_REVIEW.md`.
