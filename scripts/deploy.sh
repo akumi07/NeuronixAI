@@ -28,7 +28,15 @@ fi
 echo "Waiting for the backend ..."
 for _ in $(seq 60); do
   if curl -sf -m 5 -o /dev/null http://127.0.0.1:8080/actuator/health; then
+    sleep 5
     compose ps --format '{{.Service}}: {{.Status}}'
+    for service in ai-service tunnel; do
+      if compose ps --format '{{.Status}}' "$service" | grep -q '^Up'; then continue; fi
+      echo "The backend runs, but not $service. Its last messages:"
+      compose logs --tail 15 "$service"
+      [ "$service" = tunnel ] && echo "Check TUNNEL_TOKEN in .env. It is only the long text after --token."
+      exit 1
+    done
     echo "NeuronixAI is running."
     exit 0
   fi

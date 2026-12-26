@@ -6,21 +6,22 @@ How to put NeuronixAI online: backend, ai-service and frontend. Written in Decem
 
 ## Choose a hosting
 
-| | A. AWS (ECS Fargate) | B. Google Cloud Run (recommended) | C. Railway |
-| --- | --- | --- | --- |
-| Cost per month | About $70 | About $0 for a demo | $5, plus use above that. Probably $10 to $20 |
-| When nobody visits | Runs and costs money | Sleeps, costs nothing | Runs |
-| First visit after a break | Fast | Slow: 10 to 25 seconds, and the site says so | Fast |
-| ai-service is private | Yes | Yes | Yes, over its private network |
-| Work | High | Medium, once | Low |
-| Good for | Showing AWS knowledge, steady traffic | Friends and interviewers | No waiting, little work |
+| | A. AWS (ECS Fargate) | B. Google Cloud Run | C. Railway | D. One AWS server |
+| --- | --- | --- | --- | --- |
+| Cost per month | About $70 | About $0 for a demo | $5, plus use above that. Probably $10 to $20 | $17 to $20 when always on, about half if it is off at night. AWS credits pay for it |
+| When nobody visits | Runs and costs money | Sleeps, costs nothing | Runs | Runs, unless you stop it |
+| First visit after a break | Fast | Slow: 10 to 25 seconds, and the site says so | Fast | Fast |
+| ai-service is private | Yes | Yes | Yes, over its private network | Yes, and no port is open at all |
+| Work | High | Medium, once | Low | Medium, once |
+| Good for | Showing AWS knowledge, steady traffic | Friends and interviewers | No waiting, little work | Using AWS credits, no Google billing account |
 
-In all three, the frontend is on Vercel (free, for personal projects) and the database on Neon (free, sleeps when unused). Render's free plan is not suitable: 512 MB and a tenth of a processor are too little for Java, and the ai-service could not be private.
+In all of them, the frontend is on Vercel (free, for personal projects) and the database on Neon (free, sleeps when unused). Render's free plan is not suitable: 512 MB and a tenth of a processor are too little for Java, and the ai-service could not be private.
 
 **How the costs come about**
 
 - **Cloud Run:** every month 240,000 processor-seconds are free for the backend, which are about 66 hours awake. It sleeps at most 15 minutes after the last request. An open, visible NeuronixAI tab keeps it awake. After that an hour costs about $0.07. Both services are limited to one instance, so even without a break the backend could not cost more than about $50 a month. Data sent to browsers and images above 0.5 GB cost cents.
 - **AWS:** two containers with half a processor and 1 GB are $36, the load balancer $17, four public addresses $15, secrets $1. These are the prices of US East; Stockholm can differ.
+- **One AWS server:** a `t4g.small` is $12 to $15, its public address $4, the disk about $2. While it is stopped, only the disk costs money.
 - **Always extra:** OpenAI. Set a monthly limit in the OpenAI account. S3 costs cents.
 
 ## Before you start
@@ -260,6 +261,66 @@ ECS Fargate with a load balancer. App Runner is closed to new customers. You kno
 
 **Update:** push a new image, make a new task definition revision, update the service. **Rollback:** update the service to the previous revision. **Alerts:** a CloudWatch alarm for `HTTPCode_Target_5XX_Count`. **Stop the costs:** set both services to 0 tasks; the load balancer costs money until you delete it.
 
+## Option D: one AWS server
+
+One small server runs the backend and the ai-service in Docker. Cloudflare's tunnel connects them to `api.neuronixai.site`: the server calls Cloudflare, so no port is open, the address of the server may change, and HTTPS is included.
+
+**Credits:** on the AWS free plan, the account closes when the credits or the six months are used up. AWS keeps the data for 90 days. If you change to the paid plan before that, the rest of the credits stays valid, but afterwards the card is charged. This also concerns the S3 bucket.
+
+### 1. Stop what costs money now
+
+In the AWS console, look in **every region you used** (Stockholm, `eu-north-1`): ECS services (set them to 0 tasks or delete them), load balancers, NAT gateways, Elastic IPs, RDS. **Billing, Bills** shows what used the credits. Do not delete the S3 bucket.
+
+### 2. Tunnel in Cloudflare
+
+1. [Zero Trust dashboard](https://one.dash.cloudflare.com), Networks, Tunnels (or Connectors), create a tunnel of the type **Cloudflared**, name `neuronix`.
+2. It shows a command for Docker. Copy only the long text after `--token`. It is a secret.
+3. Add a public hostname (also called published application): subdomain `api`, domain `neuronixai.site`, path empty, service type `HTTP`, URL `backend:8080`. Cloudflare creates the DNS record itself. If there is an old record `api`, delete it first.
+
+### 3. Create the server
+
+1. IAM, Roles, Create role: AWS service, EC2, policy `AmazonSSMManagedInstanceCore`, name `neuronix-server`. It lets you open a terminal in the browser.
+2. Region `us-east-2` (Ohio), next to the Neon database. EC2, **Launch instance**:
+   - Name `neuronix`, **Ubuntu Server 24.04 LTS**, architecture **64-bit (Arm)**
+   - Type **t4g.small** (2 GB). Smaller ones have too little memory
+   - Key pair: **Proceed without a key pair**
+   - Network: create a security group and remove the tick at **Allow SSH traffic**. No rule is needed
+   - Storage: **20 GB gp3**
+   - Advanced details: IAM instance profile `neuronix-server`. Leave Credit specification on **Unlimited**: a build uses more processor time than is included, which costs a few cents. With "Standard" it would be very slow
+3. After about three minutes: select it, **Connect**, **Session Manager**, **Connect**. A terminal opens.
+
+### 4. Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/akumi07/NeuronixAI/main/scripts/server-setup.sh | sudo bash
+sudo nano /opt/neuronix/backend/.env
+```
+
+Fill in your values, then `Ctrl+O`, `Enter`, `Ctrl+X`. The passwords between the services are already there. Then start it:
+
+```bash
+sudo /opt/neuronix/backend/scripts/deploy.sh
+```
+
+The first time takes 10 to 20 minutes and ends with "NeuronixAI is running." Open `https://api.neuronixai.site/actuator/health`; it must show `"status":"UP"`. If the terminal closes meanwhile, connect again and repeat the last command.
+
+Then go to [Frontend](#frontend). Do not create a record for `api`; the tunnel has done it.
+
+### 5. Every day
+
+| | |
+| --- | --- |
+| Update after a merge | `sudo /opt/neuronix/backend/scripts/deploy.sh` |
+| Back to the version before | `sudo /opt/neuronix/backend/scripts/deploy.sh --rollback` |
+| Logs | `cd /opt/neuronix/backend && sudo docker compose -f docker-compose.prod.yml logs -f --tail 100` |
+| After a change in `.env` | Run `deploy.sh` again |
+| Save money | EC2, Instance state, **Stop** (never **Terminate**, it deletes the server). **Start** brings everything back by itself in about two minutes |
+| Security updates | Ubuntu installs them by itself. Restart the server once a month |
+
+**Switch it off at night automatically:** Amazon EventBridge, Schedules, two schedules with your time zone: target **EC2 StopInstances** at 23:00 and **StartInstances** at 09:00, input `{"InstanceIds":["i-YOUR-ID"]}`.
+
+**Alert:** Billing, Budgets, create a budget with an email. It warns; it does not stop anything.
+
 ## Option C: Railway
 
 1. New project, deploy both GitHub repositories. Railway finds the Dockerfiles and deploys every merge into `main`.
@@ -274,13 +335,13 @@ ECS Fargate with a load balancer. App Runner is closed to new customers. You kno
 3. Settings, Domains: add `neuronixai.site` and `www.neuronixai.site` (redirect to the first).
 4. Rollback: Deployments, an older one, **Instant Rollback**.
 
-**DNS in Cloudflare**, all with the grey cloud ("DNS only"), otherwise certificates can fail:
+**DNS in Cloudflare**, with the grey cloud ("DNS only"), otherwise certificates can fail:
 
 | Name | Type | Value |
 | --- | --- | --- |
 | `@` | A or CNAME | As shown by Vercel |
 | `www` | CNAME | As shown by Vercel |
-| `api` | CNAME | As shown by Cloud Run, or the AWS load balancer, or Railway |
+| `api` | CNAME | As shown by Cloud Run, or the AWS load balancer, or Railway. Option D: created by the tunnel, with the orange cloud |
 
 **Without your own domain**, for a first try with `*.vercel.app` and `*.run.app`: set `APP_CORS_ALLOWED_ORIGINS` to the Vercel address and `AUTH_COOKIE_SAME_SITE=None`. Some browsers block such cookies, and then you must sign in again after every reload.
 
