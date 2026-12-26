@@ -568,6 +568,8 @@ Before going to production, set at least:
 | `APP_CORS_ALLOWED_ORIGINS` | The frontend address, such as `https://example.com` |
 | `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Your SMTP provider |
 | `FORWARD_HEADERS_STRATEGY` | `native` behind a trusted proxy, so rate limits see the real client address |
+| `PROXY_SECRET` | Only behind `cloudflare/api-worker.js`. `/api` then answers nobody else |
+| `AI_SERVICE_RETRY_DELAY` | `1s`. Longer when the ai-service may be asleep |
 
 The actual `.env` file must remain local and should be included in `.gitignore`.
 
