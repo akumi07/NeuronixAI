@@ -11,6 +11,8 @@
 
 ![A chat answer with a source from an uploaded PDF](https://raw.githubusercontent.com/akumi07/NeuronixAi-frontend/main/docs/images/chat.png)
 
+<sub>A local copy of the app with prepared example answers.</sub>
+
 - [What it is](#what-it-is)
 - [Architecture](#architecture)
 - [This repository](#this-repository)
