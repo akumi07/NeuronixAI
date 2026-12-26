@@ -13,7 +13,7 @@
 | 3 | Medium | `main` is not protected in any repository. A push can skip review and tests. | **Owner:** Settings, Branches, require a pull request and the CI check. |
 | 4 | Low here (rated high in general) | `jjwt-impl` 0.13.0 has CVE-2026-142242: unpacking an encrypted token can use up all memory. There is no fixed version yet. | **Not reachable:** we accept only signed tokens. `EndpointAccessTest` proves that encrypted and unsigned ones get 401. Update when a fix is released. |
 | 5 | Low | The backend container ran as root. | **Fixed:** it runs as the user `app`. |
-| 6 | Low | The AWS account number, role names and the Neon host name are in the history; the first two are also in the AWS deployment document. They are not passwords, but they help an attacker. | **Owner:** remove the document if AWS is not used. |
+| 6 | Low | The AWS account number and the Neon host name are in the git history: an earlier version of the AWS deployment document showed them. The current version has placeholders; only role names and a security group id are left. None of these is a password. | Accepted: the document stays, for reading. The access keys and passwords protect the accounts, not these names. |
 | 7 | Low | Monitoring would have needed `INTERNAL_TOKEN`, which also opens the search in users' documents. | **Fixed:** separate `METRICS_TOKEN`; without it the metrics are closed. |
 | 8 | Low | Before `AUTH_EMAIL_VERIFICATION_ENABLED=true`: registering an unverified address again replaces its password. | Open. Decide before turning it on (see PR #25). |
 | 9 | Low | Email addresses are case-sensitive, so `A@x.com` and `a@x.com` are two accounts. | Open, no access problem. |
