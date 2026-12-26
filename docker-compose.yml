@@ -1,3 +1,7 @@
+# docker compose up -d                       database and Redis, for running the backend from the IDE
+# docker compose --profile app up -d --build the whole app at http://localhost:5173
+# docker compose --profile monitoring up -d  Prometheus and Grafana
+
 services:
 
   postgres:
@@ -12,12 +16,54 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/init-pgvector.sql:/docker-entrypoint-initdb.d/init-pgvector.sql:ro
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U neuronix
+      interval: 3s
+      retries: 20
 
   redis:
     image: redis:7-alpine
     container_name: neuronix-redis
     ports:
       - "6380:6379"
+
+  # The three apps read your keys from the .env files. Only the frontend and the backend can be reached from outside.
+  backend:
+    build: .
+    profiles: [app]
+    env_file: [{path: .env, required: false}]
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/neuronix
+      DB_USERNAME: neuronix
+      DB_PASSWORD: neuronix
+      REDIS_URL: redis://redis:6379
+      AI_ORCHESTRATOR_ENABLED: "true"
+      AI_SERVICE_BASE_URL: http://ai-service:8001
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  ai-service:
+    build: ${AI_SERVICE_DIR:-../ai-service}
+    profiles: [app]
+    env_file: [{path: "${AI_SERVICE_DIR:-../ai-service}/.env", required: false}]
+    environment:
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      JAVA_BASE_URL: http://backend:8080
+      CHECKPOINT_DB_URL: postgresql://neuronix:neuronix@postgres:5432/neuronix
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  frontend:
+    build: ${FRONTEND_DIR:-../frontend/NeuronixAi-frontend}
+    profiles: [app]
+    environment:
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "127.0.0.1:5173:8080"
+    depends_on: [backend]
 
   # Only with: docker compose --profile monitoring up -d
   # Both need METRICS_TOKEN, the same value as in the backend and the ai-service.

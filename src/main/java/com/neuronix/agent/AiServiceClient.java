@@ -51,6 +51,7 @@ class AiServiceClient implements AgentRunner {
     private final InternalApiProperties internalApi;
     private final JsonMapper json;
     private final HttpClient http;
+    private final GoogleIdentity identity;
     /** After repeated failures, requests fail at once for a while and do not wait for a service that is down. */
     private final CircuitBreaker breaker = CircuitBreaker.of("ai-service", CircuitBreakerConfig.custom()
             .slidingWindowSize(10)
@@ -73,6 +74,8 @@ class AiServiceClient implements AgentRunner {
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(properties.connectTimeout())
                 .build();
+        this.identity = properties.googleMetadata() == null || properties.googleMetadata().toString().isBlank()
+                ? null : new GoogleIdentity(http, properties.googleMetadata(), properties.baseUrl());
     }
 
     @Override
@@ -101,9 +104,9 @@ class AiServiceClient implements AgentRunner {
 
     @Override
     public void forget(long conversationId) {
-        HttpRequest request = request("/internal/v1/chat/threads/" + conversationId)
-                .timeout(FORGET_TIMEOUT).DELETE().build();
         try {
+            HttpRequest request = request("/internal/v1/chat/threads/" + conversationId)
+                    .timeout(FORGET_TIMEOUT).DELETE().build();
             int status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
             if (status != 204) {
                 throw new IOException("HTTP " + status);
@@ -118,13 +121,13 @@ class AiServiceClient implements AgentRunner {
 
     /** Tries again only until the ai-service has accepted the turn, so no turn runs twice. */
     private InputStream open(TurnRequest turn, TurnControl control) throws IOException {
-        HttpRequest request = request("/internal/v1/chat/stream")
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(turn)))
-                .build();
+        String body = json.writeValueAsString(turn);
         for (int attempt = 1; ; attempt++) {
             try {
-                return connect(request, control);
+                return connect(request("/internal/v1/chat/stream")
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build(), control);
             } catch (IOException exception) {
                 if (control.isStopped()) {
                     throw new TurnStoppedException();
@@ -222,9 +225,12 @@ class AiServiceClient implements AgentRunner {
         }
     }
 
-    private HttpRequest.Builder request(String path) {
+    private HttpRequest.Builder request(String path) throws IOException {
         HttpRequest.Builder builder = HttpRequest.newBuilder(properties.baseUrl().resolve(path))
                 .header(InternalApiProperties.HEADER, internalApi.token());
+        if (identity != null) {
+            builder.header("Authorization", "Bearer " + identity.token());
+        }
         String correlationId = MDC.get(CorrelationIdFilter.LOG_KEY);
         return correlationId == null ? builder : builder.header(CorrelationIdFilter.HEADER, correlationId);
     }

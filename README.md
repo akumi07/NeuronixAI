@@ -702,6 +702,19 @@ Every request has an id. It is in each log line of that request and in the `X-Co
 
 ---
 
+# Run everything in Docker
+
+This starts the frontend, the backend, the ai-service, the database and Redis. You need the three repositories next to each other: `backend`, `ai-service` and `frontend/NeuronixAi-frontend`. For other folders, set `AI_SERVICE_DIR` and `FRONTEND_DIR`.
+
+1. Fill in the `.env` here (`JWT_SECRET`, `INTERNAL_TOKEN`, `OPENAI_API_KEY`; for uploads also `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`) and in the ai-service (`OPENAI_API_KEY`). The database settings are not used.
+2. Stop a backend that runs in your IDE, because it uses the same port.
+3. `docker compose --profile app up -d --build`. The first time downloads a lot and can take 20 minutes.
+4. Open http://localhost:5173.
+
+To see the logs: `docker compose logs -f backend ai-service`. To stop: `docker compose --profile app down`. The data stays.
+
+---
+
 # Monitoring
 
 `GET /actuator/prometheus` shows numbers for Prometheus: answers, processed PDFs, background jobs, requests, memory and database connections. It needs `METRICS_TOKEN` as a bearer token, and rejects every request while that is blank. The ai-service offers its own numbers at `/metrics` (chosen agents, tokens, estimated cost).
