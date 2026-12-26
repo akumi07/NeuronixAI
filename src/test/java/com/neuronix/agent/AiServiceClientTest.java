@@ -62,10 +62,18 @@ class AiServiceClientTest {
         MDC.clear();
     }
 
+    private URI url() {
+        return URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+    }
+
     private AiServiceClient client(Duration turnTimeout) {
-        URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        return client(turnTimeout, null);
+    }
+
+    private AiServiceClient client(Duration turnTimeout, URI googleMetadata) {
         return new AiServiceClient(
-                new AiServiceProperties(true, url, Duration.ofSeconds(2), turnTimeout, Duration.ofMillis(10)),
+                new AiServiceProperties(true, url(), Duration.ofSeconds(2), turnTimeout, Duration.ofMillis(10),
+                        googleMetadata),
                 new InternalApiProperties("test-internal-token-0123456789abcdef"), JsonMapper.builder().build());
     }
 
@@ -88,6 +96,32 @@ class AiServiceClientTest {
         }
         exchange.getResponseBody().write(text.getBytes(StandardCharsets.UTF_8));
         exchange.getResponseBody().flush();
+    }
+
+    @Test
+    void signsItsCallsOnGoogleCloudAndKeepsTheToken() {
+        AtomicInteger tokens = new AtomicInteger();
+        server.createContext("/computeMetadata/v1/instance/service-accounts/default/identity", exchange -> {
+            try (exchange) {
+                assertThat(exchange.getRequestHeaders().getFirst("Metadata-Flavor")).isEqualTo("Google");
+                assertThat(exchange.getRequestURI().getQuery()).isEqualTo("audience=" + url());
+                tokens.incrementAndGet();
+                send(exchange, "signed\n");
+            }
+        });
+        List<String> received = new ArrayList<>();
+        onStream(exchange -> {
+            received.add(exchange.getRequestHeaders().getFirst("Authorization"));
+            send(exchange, DONE);
+        });
+        client.close();
+        client = client(Duration.ofSeconds(30), url());
+
+        run();
+        run();
+
+        assertThat(received).containsExactly("Bearer signed", "Bearer signed");
+        assertThat(tokens).hasValue(1);
     }
 
     private TurnEvent.Done run() {
