@@ -23,5 +23,6 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - run: node --test cloudflare/api-worker.test.mjs
       # Tests start their own Postgres with Testcontainers; no secrets are needed.
       - run: bash ./mvnw -B -ntp verify

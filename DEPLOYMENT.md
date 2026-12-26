@@ -6,33 +6,37 @@ How to put NeuronixAI online: backend, ai-service and frontend. Written in Decem
 
 ## Choose a hosting
 
-| | A. AWS (ECS Fargate) | B. Google Cloud Run (recommended) | C. Railway |
+| | A. AWS (ECS Fargate) | B. Google Cloud Run | C. Railway (recommended) |
 | --- | --- | --- | --- |
-| Cost per month | About $70 | About $0 for a demo | $5, plus use above that. Probably $10 to $20 |
-| When nobody visits | Runs and costs money | Sleeps, costs nothing | Runs |
-| First visit after a break | Fast | Slow: 10 to 25 seconds, and the site says so | Fast |
+| Cost per month | About $70 | About $0 for a demo | $0 on the free plan |
+| Card needed | Yes | Yes | No |
+| When nobody visits | Runs and costs money | Sleeps, costs nothing | Sleeps, costs nothing |
+| First visit after a break | Fast | Slow: 10 to 25 seconds, and the site says so | Slow: about a minute, and the site says so |
 | ai-service is private | Yes | Yes | Yes, over its private network |
 | Work | High | Medium, once | Low |
-| Good for | Showing AWS knowledge, steady traffic | Friends and interviewers | No waiting, little work |
+| Good for | Showing AWS knowledge, steady traffic | Friends and interviewers, with more memory | Friends and interviewers |
 
 In all three, the frontend is on Vercel (free, for personal projects) and the database on Neon (free, sleeps when unused). Render's free plan is not suitable: 512 MB and a tenth of a processor are too little for Java, and the ai-service could not be private.
 
 **How the costs come about**
 
 - **Cloud Run:** every month 240,000 processor-seconds are free for the backend, which are about 66 hours awake. It sleeps at most 15 minutes after the last request. An open, visible NeuronixAI tab keeps it awake. After that an hour costs about $0.07. Both services are limited to one instance, so even without a break the backend could not cost more than about $50 a month. Data sent to browsers and images above 0.5 GB cost cents.
+- **Railway:** a GB of memory costs $10 a month and a processor $20 while they are used. Both services together would use up the free $5 in about three weeks if they never slept. An open, visible NeuronixAI tab keeps them awake.
 - **AWS:** two containers with half a processor and 1 GB are $36, the load balancer $17, four public addresses $15, secrets $1. These are the prices of US East; Stockholm can differ.
 - **Always extra:** OpenAI. Set a monthly limit in the OpenAI account. S3 costs cents.
 
 ## Before you start
 
-1. **Accounts:** GitHub, Neon, AWS (for S3), OpenAI, Vercel, Cloudflare (it already manages the DNS of `neuronixai.site`), and Google Cloud for option B. Google asks for a card.
-2. **S3 bucket:** private, "Block all public access" on. Create an IAM user only for this app with this policy, and an access key for it:
+1. **Accounts:** GitHub, Neon, OpenAI, Vercel, Cloudflare (it already manages the DNS of `neuronixai.site`), and Railway, or AWS, or AWS and Google Cloud for option B.
+2. **S3 bucket (options A and B):** private, "Block all public access" on. Create an IAM user only for this app with this policy, and an access key for it:
    `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":"arn:aws:s3:::YOUR_BUCKET/*"}]}`
 3. **Neon:** create a database (or a new branch) for production, near the hosting. Copy the address **without** `-pooler`; both services use it. Make a snapshot or branch before the first start, because the backend creates its tables then.
 4. **Random values:** run `openssl rand -hex 32` once for each of `JWT_SECRET`, `INTERNAL_TOKEN` and, if you want metrics, `METRICS_TOKEN`. Never use the old JWT secret from the git history.
 5. **Optional:** Tavily for web search, Upstash for Redis, Resend for email (see below).
 
 ## Production settings
+
+Option C lists its settings itself.
 
 These differ from your computer. Everything else has a good default; see `.env.example` in each repository.
 
@@ -58,6 +62,102 @@ These differ from your computer. Everything else has a good default; see `.env.e
 | `CHECKPOINT_DB_URL` | `postgresql://USER:PASSWORD@HOST/neondb?sslmode=require`, without `-pooler` |
 
 Do **not** set `SPRING_PROFILES_ACTIVE=dev`, `API_DOCS_ENABLED=true` or `FAKE_AI=true` in production.
+
+## Option C: Railway
+
+Free and without a card. Both services sleep after 5 to 10 quiet minutes; the first visitor then waits about a minute, and the site says so. The files go into a Railway bucket, so **AWS is not needed**.
+
+```
+browser -> YOUR-DOMAIN (Vercel)
+        -> api.YOUR-DOMAIN (Cloudflare Worker, wakes the backend) -> backend (Railway) -> ai (Railway, private)
+                                                                       |-> bucket (Railway), database (Neon)
+```
+
+**The free plan:** $5 of use every month, 0.5 GB of memory and 1 CPU per service, one project with three services. If the $5 are used up, everything stops until the next month. The first 30 days are a trial with a one-time $5. Check **Usage** once a week at first.
+
+`YOUR-DOMAIN` must be active in your Cloudflare account. `neuronixai.site` is.
+
+### 1. Account and project
+
+1. Sign up at [railway.com](https://railway.com) with GitHub, then open [railway.com/verify](https://railway.com/verify). It must say **Full Trial**. With "Limited Trial" the database may be unreachable and there are no buckets.
+2. New project, **Empty project**, name `neuronix`.
+3. Create, **Bucket**, near the database (US East). Name it `Bucket`.
+
+### 2. Three secrets
+
+In Git Bash, run this three times and note the results as `JWT_SECRET`, `INTERNAL_TOKEN` and `PROXY_SECRET`:
+
+```bash
+openssl rand -hex 32
+```
+
+### 3. The ai-service
+
+1. Create, **GitHub Repo**, `NeuronixAi-pythonservice`. Rename the service to `ai` (Settings). It has no public domain.
+2. Variables, **RAW Editor**, with your values:
+
+```
+PORT=8001
+INTERNAL_TOKEN=...
+OPENAI_API_KEY=...
+TAVILY_API_KEY=...
+JAVA_BASE_URL=http://backend.railway.internal:8080
+CHECKPOINT_DB_URL=postgresql://USER:PASSWORD@HOST/neondb?sslmode=require
+LANGCHAIN_OPENAI_TCP_KEEPALIVE=0
+```
+
+`HOST` is the Neon address **without** `-pooler`. The last line matters: otherwise the service pings idle OpenAI connections every minute and may never sleep.
+
+### 4. The backend
+
+1. Create, **GitHub Repo**, `NeuronixAI`. Rename the service to `backend`.
+2. Variables, **RAW Editor**. Leave the lines with `${{...}}` as they are; Railway fills them in:
+
+```
+PORT=8080
+DB_URL=jdbc:postgresql://HOST/neondb?sslmode=require
+DB_USERNAME=...
+DB_PASSWORD=...
+JWT_SECRET=...
+INTERNAL_TOKEN=...
+PROXY_SECRET=...
+OPENAI_API_KEY=...
+APP_CORS_ALLOWED_ORIGINS=https://YOUR-DOMAIN
+AI_ORCHESTRATOR_ENABLED=true
+AI_SERVICE_BASE_URL=http://ai.railway.internal:8001
+AI_SERVICE_RETRY_DELAY=5s
+S3_BUCKET=${{Bucket.BUCKET}}
+AWS_ENDPOINT_URL_S3=${{Bucket.ENDPOINT}}
+AWS_REGION=${{Bucket.REGION}}
+AWS_ACCESS_KEY_ID=${{Bucket.ACCESS_KEY_ID}}
+AWS_SECRET_ACCESS_KEY=${{Bucket.SECRET_ACCESS_KEY}}
+AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED
+AWS_RESPONSE_CHECKSUM_VALIDATION=WHEN_REQUIRED
+```
+
+3. Press **Deploy**. Then Settings, Networking, **Generate Domain**, port `8080`. Open `https://....up.railway.app/actuator/health`; it must show `"status":"UP"`.
+4. For both services:
+   - Settings, **Serverless** must be on.
+   - Do **not** enter a health check path. Railway repeats that check, and it could keep the service awake.
+   - Turn on **Wait for CI**. From then on, every merge into `main` goes online when its tests are green.
+
+### 5. The Worker for `api.YOUR-DOMAIN`
+
+1. Cloudflare, **Workers & Pages**, Create, a Worker ("Hello World"), name `neuronix-api`, Deploy.
+2. **Edit code**: replace everything with [`cloudflare/api-worker.js`](cloudflare/api-worker.js), Deploy.
+3. Settings, **Variables and Secrets**: `BACKEND_URL` = `https://....up.railway.app` (text), `PROXY_SECRET` = the same value as in the backend (type **Secret**). Deploy.
+4. Settings, **Domains & Routes**, Add, **Custom domain**: `api.YOUR-DOMAIN`. If there is an old DNS record `api`, delete it first. Cloudflare creates the record and the certificate.
+5. Open `https://api.YOUR-DOMAIN/actuator/health`.
+
+The API answers only this Worker: a direct call to `....up.railway.app/api/...` returns 403.
+
+Then go to [Frontend](#frontend), but do not create a DNS record for `api`.
+
+### 6. Does it sleep?
+
+Close all tabs of the site and wait 15 minutes. Both services must be shown as sleeping. If one is not, the $5 last only about three weeks, so find out what keeps it awake: its logs show the requests.
+
+**Rollback:** Deployments, an older one, Redeploy. **Another domain later:** add it to the Worker and to Vercel, and to `APP_CORS_ALLOWED_ORIGINS` (separated by a comma). Each frontend address needs its own `api` address under the same domain, or sign-in is lost on reload.
 
 ## Option B: Google Cloud Run
 
@@ -260,13 +360,6 @@ ECS Fargate with a load balancer. App Runner is closed to new customers. You kno
 
 **Update:** push a new image, make a new task definition revision, update the service. **Rollback:** update the service to the previous revision. **Alerts:** a CloudWatch alarm for `HTTPCode_Target_5XX_Count`. **Stop the costs:** set both services to 0 tasks; the load balancer costs money until you delete it.
 
-## Option C: Railway
-
-1. New project, deploy both GitHub repositories. Railway finds the Dockerfiles and deploys every merge into `main`.
-2. Enter the variables from the tables, plus `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for the backend. Private addresses: `http://SERVICE.railway.internal:PORT`. If the ai-service cannot be reached there, set its `HOST=::`.
-3. Give only the backend a public domain, `api.neuronixai.site`, health check `/actuator/health/liveness`.
-4. Set a spending limit. Rollback: Deployments, an older one, Redeploy.
-
 ## Frontend
 
 1. In [Vercel](https://vercel.com/new), import `NeuronixAi-frontend`. It reads `vercel.json`; don't change the build settings.
@@ -280,7 +373,7 @@ ECS Fargate with a load balancer. App Runner is closed to new customers. You kno
 | --- | --- | --- |
 | `@` | A or CNAME | As shown by Vercel |
 | `www` | CNAME | As shown by Vercel |
-| `api` | CNAME | As shown by Cloud Run, or the AWS load balancer, or Railway |
+| `api` | CNAME | As shown by Cloud Run or the AWS load balancer. Option C: created by the Worker |
 
 **Without your own domain**, for a first try with `*.vercel.app` and `*.run.app`: set `APP_CORS_ALLOWED_ORIGINS` to the Vercel address and `AUTH_COOKIE_SAME_SITE=None`. Some browsers block such cookies, and then you must sign in again after every reload.
 
