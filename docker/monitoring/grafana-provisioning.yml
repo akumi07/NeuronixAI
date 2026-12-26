@@ -1,0 +1,6 @@
+apiVersion: 1
+
+providers:
+  - name: NeuronixAI
+    options:
+      path: /etc/grafana/dashboards
