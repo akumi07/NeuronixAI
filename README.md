@@ -1,1086 +1,320 @@
-# NeuronixAI
+# NeuronixAI backend
 
-> **An AI-powered multi-agent platform built with Spring Boot, RAG, and specialized AI agents.**
+**Chat with specialist AI agents that know your documents.** This repository is the Spring Boot backend: users, security, chats, documents, search, background jobs and live answers.
 
-NeuronixAI is a full-stack AI application designed to provide specialized AI capabilities through a modular **multi-agent architecture**.
+[![CI](https://github.com/akumi07/NeuronixAI/actions/workflows/ci.yml/badge.svg)](https://github.com/akumi07/NeuronixAI/actions/workflows/ci.yml)
+![Java 21](https://img.shields.io/badge/Java-21-437291)
+![Spring Boot 4](https://img.shields.io/badge/Spring_Boot-4-6DB33F)
+![PostgreSQL + pgvector](https://img.shields.io/badge/PostgreSQL-pgvector-4169E1)
 
-The platform is being built to support multiple domain-specific AI agents such as:
+**Live demo: [neuronixai.site](https://neuronixai.site)**. It runs on free hosting and sleeps when nobody is there, so the first visit takes about a minute.
 
-* 🧠 RAG / Knowledge Agent
-* ✍️ Writer Agent
-* 💻 Code Writing Agent
-* 🔍 Code Reviewer Agent
-* 📅 Event Planner Agent
-* ▶️ YouTube Video Summary Agent
+![A chat answer with a source from an uploaded PDF](https://raw.githubusercontent.com/akumi07/NeuronixAi-frontend/main/docs/images/chat.png)
 
-The long-term goal is to build a scalable AI platform where new specialized agents can be added without changing the core application architecture.
+<sub>A local copy of the app with prepared example answers.</sub>
 
----
+- [What it is](#what-it-is)
+- [Architecture](#architecture)
+- [This repository](#this-repository)
+- [Getting started](#getting-started)
+- [API](#api)
+- [Security](#security)
+- [Deployment and monitoring](#deployment-and-monitoring)
+- [Limitations and roadmap](#limitations-and-roadmap)
+- [Contributing](#contributing)
 
-## Table of Contents
+## What it is
 
-* [Project Vision](#project-vision)
-* [Architecture](#architecture)
-* [Technology Stack](#technology-stack)
-* [Repository Structure](#repository-structure)
-* [Prerequisites](#prerequisites)
-* [Getting Started](#getting-started)
-* [Database](#database)
-* [Running the Backend](#running-the-backend)
-* [API Health Check](#api-health-check)
-* [Development Workflow](#development-workflow)
-* [Git Branching Strategy](#git-branching-strategy)
-* [Commit Convention](#commit-convention)
-* [Pull Request Guidelines](#pull-request-guidelines)
-* [Environment Configuration](#environment-configuration)
-* [Database Migration](#database-migration)
-* [Testing](#testing)
-* [AI / Agent Architecture](#ai--agent-architecture)
-* [RAG Architecture](#rag-architecture)
-* [Future Agents](#future-agents)
-* [Documentation](#documentation)
-* [Contributing](#contributing)
-* [Project Status](#project-status)
+A normal chatbot does not know your documents, sometimes invents facts, and uses one prompt for everything. NeuronixAI is different:
 
----
+- **Five agents:** general, knowledge, planning, coding and research. The app picks one and says why, or you choose.
+- **Answers from your PDFs**, with document, page and passage. If the documents don't contain it, the answer says so.
+- **Upload once, use everywhere.** PDFs are processed in the background and grouped in knowledge bases.
+- **From PDF to code:** requirements, then a plan, then the files.
+- **Stop and continue.** Long tasks save each finished step, and they go on when you close the browser.
+- **Web research** with sources.
 
-# Project Vision
+## Architecture
 
-NeuronixAI is being developed as a modular AI platform rather than a single-purpose chatbot.
+```mermaid
+flowchart LR
+  B([Browser]) --> F[Frontend<br/>React]
+  B -->|HTTPS, live events| J[<b>Backend</b><br/>Spring Boot<br/><i>this repository</i>]
+  J -->|chat turn| P[ai-service<br/>FastAPI, LangGraph]
+  P -->|find passages| J
+  J --> D[(PostgreSQL<br/>+ pgvector)]
+  J --> S[(S3-compatible<br/>storage)]
+  J -.-> R[(Redis,<br/>optional)]
+  J -->|embeddings| O[OpenAI]
+  P -->|answers| O
+  P --> T[Tavily, web pages]
+  style J fill:#1f6656,color:#fff
+```
 
-The core idea is:
+| Repository | Job |
+| --- | --- |
+| **NeuronixAI** (here) | Owns all user data and every access check |
+| [NeuronixAi-pythonservice](https://github.com/akumi07/NeuronixAi-pythonservice) | Chooses and runs the agents. Only this backend may call it |
+| [NeuronixAi-frontend](https://github.com/akumi07/NeuronixAi-frontend) | The web app |
+
+## This repository
+
+### Technology
+
+| Choice | Why |
+| --- | --- |
+| Java 21, virtual threads | An AI answer mostly waits. Waiting in a virtual thread costs almost nothing |
+| Spring Boot 4, Spring Security | Separate filter chains for users, for the ai-service and for metrics |
+| PostgreSQL 17 with pgvector 0.8+ | Data, vectors and the job queue in one place and one transaction |
+| JPA and plain SQL | JPA for normal objects, SQL for the queue and the vector search |
+| Flyway | Every change of the tables is a numbered file |
+| Server-Sent Events | Live answers over plain HTTP |
+| Resilience4j | A circuit breaker in front of the ai-service |
+| Redis, optional | Needed only with more than one server |
+
+### Folders
 
 ```text
-                         User
-                           │
-                           ▼
-                    NeuronixAI API
-                           │
-                           ▼
-                  Agent Orchestrator
-                           │
-            ┌──────────────┼──────────────┐
-            │              │              │
-            ▼              ▼              ▼
-        RAG Agent      Writer Agent    Code Agent
-            │              │              │
-            ▼              ▼              ▼
-       Knowledge        Writing         Coding
-                           │
-            ┌──────────────┼──────────────┐
-            │              │              │
-            ▼              ▼              ▼
-      Code Reviewer   Event Planner   YouTube Summary
-            │              │              │
-            └──────────────┼──────────────┘
-                           ▼
-                    LLM / AI Models
-                           │
-                           ▼
-                        Response
+src/main/java/com/neuronix/
+  auth, session, otp, security   sign-in, tokens, one-time codes
+  chat, agent                    conversations, live answers, the call to the ai-service
+  document, rag, knowledgebase   uploads, processing, search, groups
+  job, notification              background queue, saved and live notifications
+  ratelimit, store, usage        limits
+  internal                       the search API for the ai-service
+  config, exception              settings, filter chains, one error format
+src/main/resources/db/migration/ Flyway files, V1 to V15
+docs/contracts/ai-service.yaml   the contract with the ai-service
+cloudflare/                      Worker in front of the live API
+docker/, docker-compose.yml      databases, all services, monitoring
+load-test/, scripts/             k6 tests, smoke test for a deployed app
 ```
 
-Each agent should eventually be an expert in its own domain with its own:
+### A chat message
 
-* System prompt
-* Instructions
-* Tools
-* Knowledge sources
-* RAG configuration
-* Input/output contract
-* Evaluation strategy
-
-This allows the platform to evolve without creating one large, unmaintainable AI service.
-
----
-
-# Architecture
-
-The project follows a modular backend architecture based on Spring Boot.
-
-At a high level:
-
-```text
-Frontend
-   │
-   │ REST API
-   ▼
-Spring Boot Backend
-   │
-   ├── Security
-   │
-   ├── User Management
-   │
-   ├── Conversation Management
-   │
-   ├── Agent Orchestration
-   │
-   ├── RAG
-   │
-   ├── Agent Implementations
-   │
-   ├── LLM Integration
-   │
-   └── Persistence
-          │
-          ▼
-      PostgreSQL
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant J as Backend
+  participant D as PostgreSQL
+  participant P as ai-service
+  B->>J: POST /api/v1/chat/stream
+  J->>D: Lock the chat, check limits, save question + RUNNING answer
+  J-->>B: start
+  J->>P: Message, history, ids of attached documents
+  P-->>J: route (agent and reason)
+  J-->>B: route
+  opt Knowledge agent
+    P->>J: POST /internal/v1/rag/retrieve
+    J->>D: Nearest passages of this user's documents
+    J-->>P: Passages with pages
+  end
+  loop Text
+    P-->>J: token
+    J-->>B: token
+  end
+  P-->>J: done
+  J->>D: Save answer, sources, used tokens
+  J-->>B: done
 ```
 
-The architecture is designed so that AI functionality remains separated from core application concerns.
+No transaction is open while the agents work. If the browser leaves, the task goes on and the user gets a notification. A stopped answer is saved as `INTERRUPTED`; the message `continue` goes on with it.
 
----
+### An uploaded PDF
 
-# Technology Stack
-
-## Backend
-
-| Technology      | Purpose                          |
-| --------------- | -------------------------------- |
-| Java 21         | Backend programming language     |
-| Spring Boot     | Backend framework                |
-| Spring Security | Authentication and authorization |
-| Spring Data JPA | Database access                  |
-| PostgreSQL      | Relational database              |
-| Flyway          | Database migrations              |
-| Maven           | Dependency management and build  |
-| Docker          | Local infrastructure             |
-| Spring AI       | AI/LLM integration               |
-
-## AI
-
-The AI layer is designed to support:
-
-* Large Language Models
-* RAG
-* Embeddings
-* Vector search
-* Specialized agents
-* Prompt engineering
-* Tool calling
-
-The exact model/provider configuration may evolve as the project develops.
-
----
-
-# Repository Structure
-
-The repository is organized approximately as follows:
-
-```text
-NeuronixAi/
-│
-├── backend-spring/
-│   │
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── java/
-│   │   │   │   └── com/
-│   │   │   │       └── neuronix/
-│   │   │   │
-│   │   │   └── resources/
-│   │   │       ├── application.properties
-│   │   │       └── db/
-│   │   │           └── migration/
-│   │   │
-│   │   └── test/
-│   │
-│   ├── pom.xml
-│   ├── Dockerfile
-│   └── docker-compose.yml
-│
-├── docs/
-│   ├── architecture/
-│   ├── api/
-│   ├── database/
-│   ├── agents/
-│   └── development/
-│
-├── .gitignore
-├── CONTRIBUTING.md
-└── README.md
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant J as Backend
+  participant D as PostgreSQL
+  participant W as JobWorker
+  participant O as OpenAI
+  B->>J: POST /api/v1/documents
+  J->>J: Check content, hash it, store the file
+  J->>D: One transaction: document QUEUED + job
+  J-->>B: 200, QUEUED
+  W->>D: Claim the job (SKIP LOCKED, 2 minute lease)
+  W->>W: Text per page, chunks of up to 1,000 characters
+  W->>O: Embeddings
+  W->>D: One transaction: chunks + READY + notification
+  W-->>B: Live notification
 ```
 
-The exact structure may evolve as new modules are introduced.
+The queue is the table `jobs`. A crash can't lose a job, because it is saved together with the document. Failed jobs are tried 5 times in about 40 minutes and then stay as `DEAD`. Jobs can run twice, so a `JobConsumer` must do no harm when it repeats.
 
----
+## Getting started
 
-# Prerequisites
+### You need
 
-Before running NeuronixAI locally, install:
+Git, JDK 21 and Docker Desktop. For real answers also an [OpenAI key](https://platform.openai.com/api-keys).
 
-### Required
-
-* Git
-* JDK 21
-* IntelliJ IDEA
-* Docker Desktop
-
-### Recommended
-
-* Postman
-* GitHub account with repository access
-
-Verify installations:
+### Run the backend
 
 ```bash
-git --version
-java -version
-docker --version
-docker compose version
+git clone https://github.com/akumi07/NeuronixAI.git
+cd NeuronixAI
+docker compose up -d          # PostgreSQL on port 5433, Redis on 6380
+cp .env.example .env          # then fill it in, see below
 ```
 
----
+For the local database use `DB_URL=jdbc:postgresql://localhost:5433/neuronix`, `DB_USERNAME=neuronix` and the password from `docker-compose.yml`.
 
-# Getting Started
-
-## 1. Clone the repository
-
-Clone the repository:
+Spring does not read `.env` by itself. In IntelliJ, open the run configuration and choose the file under **Environment variables**. In a terminal:
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
-```
-
-Move into the project:
-
-```bash
-cd NeuronixAi
-```
-
----
-
-## 2. Open the project
-
-Open the project in IntelliJ IDEA.
-
-IntelliJ should automatically detect the Maven project from:
-
-```text
-pom.xml
-```
-
-Allow Maven to download the required dependencies.
-
----
-
-# Database
-
-NeuronixAI currently uses PostgreSQL.
-
-PostgreSQL is intended to run locally using Docker.
-
-The current development configuration uses:
-
-```text
-Host: localhost
-Port: 5433
-Database: neuronix
-Username: neuronix
-```
-
-Do not manually modify the database schema.
-
-Database changes should be handled through Flyway migrations.
-
----
-
-# Starting PostgreSQL
-
-From the directory containing the Docker Compose configuration:
-
-```bash
-docker compose up -d
-```
-
-Verify the container:
-
-```bash
-docker ps
-```
-
-The PostgreSQL container should be running.
-
-To stop the containers:
-
-```bash
-docker compose down
-```
-
----
-
-# Running the Backend
-
-Copy `.env.example` to `.env`, fill it in, and load it as environment variables (in IntelliJ: Run configuration, Environment variables).
-
-Set `SPRING_PROFILES_ACTIVE=dev` on your computer. It prints emails, including one-time codes, to the console and turns on the document and RAG test endpoints. Never use it in production.
-
-### Windows
-
-```powershell
-.\mvnw.cmd spring-boot:run
-```
-
-### macOS / Linux
-
-```bash
+set -a; . ./.env; set +a      # Git Bash, macOS, Linux
 ./mvnw spring-boot:run
 ```
 
-Alternatively, run the main Spring Boot application directly from IntelliJ IDEA.
+Check: http://localhost:8080/actuator/health answers `{"status":"UP"}`. With `API_DOCS_ENABLED=true`, Swagger UI is at http://localhost:8080/swagger-ui.html.
 
----
+### Run everything in Docker
 
-# API Health Check
-
-Once the application has started, verify that the backend is running.
-
-Endpoint:
-
-```text
-GET /actuator/health
-```
-
-Expected response:
-
-```json
-{
-  "status": "UP"
-}
-```
-
-If the response is `UP`, the local backend is running successfully.
-
-For a hosting platform there are two more addresses: `/actuator/health/liveness` (restart the app if this fails) and `/actuator/health/readiness` (send no traffic while this fails). They don't ask the database, so a serverless database can sleep. `/actuator/health` does ask it; don't call that one regularly.
-
----
-
-# Development Workflow
-
-Developers should **not work directly on `main`**.
-
-The standard workflow is:
-
-```text
-Issue
-  │
-  ▼
-Feature Branch
-  │
-  ▼
-Development
-  │
-  ▼
-Local Testing
-  │
-  ▼
-Push Branch
-  │
-  ▼
-Pull Request
-  │
-  ▼
-Code Review
-  │
-  ▼
-CI / Tests
-  │
-  ▼
-Merge
-  │
-  ▼
-main
-```
-
----
-
-# Git Branching Strategy
-
-`main` represents the stable branch.
-
-Create a separate branch for every feature or fix.
-
-### Feature
+Put the three repositories next to each other as `backend`, `ai-service` and `frontend/NeuronixAi-frontend` (or set `AI_SERVICE_DIR` and `FRONTEND_DIR`). Fill in both `.env` files. Then:
 
 ```bash
-git checkout main
-git pull origin main
-
-git checkout -b feature/<feature-name>
+docker compose --profile app up -d --build
 ```
 
-Examples:
-
-```text
-feature/rag
-feature/writer-agent
-feature/code-agent
-feature/event-planner-agent
-feature/youtube-summary-agent
-```
-
-### Bug Fix
-
-```text
-fix/<issue-name>
-```
-
-Example:
-
-```text
-fix/authentication-error
-```
-
-### Documentation
-
-```text
-docs/<topic>
-```
-
-Example:
-
-```text
-docs/api-documentation
-```
-
----
-
-# Commit Convention
-
-Use clear and meaningful commit messages.
-
-Recommended prefixes:
-
-```text
-feat:
-fix:
-refactor:
-test:
-docs:
-chore:
-```
-
-Examples:
-
-```bash
-git commit -m "feat: add document ingestion"
-```
-
-```bash
-git commit -m "feat: implement writer agent"
-```
-
-```bash
-git commit -m "fix: handle invalid authentication token"
-```
-
-```bash
-git commit -m "test: add RAG retrieval tests"
-```
-
-```bash
-git commit -m "docs: update API documentation"
-```
-
----
-
-# Pull Request Guidelines
-
-When a feature is complete:
-
-```bash
-git add .
-git commit -m "feat: implement <feature>"
-git push -u origin feature/<feature-name>
-```
-
-Create a Pull Request on GitHub.
-
-Every PR should clearly explain:
-
-### What changed?
-
-Describe the implementation.
-
-### Why?
-
-Explain the reason for the change.
-
-### Testing
-
-Mention:
-
-* Unit tests
-* Integration tests
-* API testing
-* Manual testing
-
-### Example
-
-```text
-## What
-Implemented document retrieval for the RAG pipeline.
-
-## Changes
-- Added document ingestion
-- Added document chunking
-- Added retrieval service
-- Added relevant unit tests
-
-## Testing
-- Unit tests passed
-- API tested using Postman
-- Application starts successfully
-```
-
----
-
-# Environment Configuration
-
-Never commit secrets to GitHub.
-
-Examples of sensitive configuration:
-
-```text
-API keys
-Database passwords
-JWT secrets
-LLM credentials
-Cloud credentials
-```
-
-Use environment variables for sensitive values.
-
-A sample configuration should be maintained using:
-
-```text
-.env.example
-```
-
-Developers should create their own local configuration.
-
-Required: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET` (at least 32 random bytes) and `OPENAI_API_KEY`. Everything else in `.env.example` has a default.
-
-Before going to production, set at least:
-
-| Variable | Value |
-| --- | --- |
-| `APP_CORS_ALLOWED_ORIGINS` | The frontend address, such as `https://example.com` |
-| `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Your SMTP provider |
-| `FORWARD_HEADERS_STRATEGY` | `native` behind a trusted proxy, so rate limits see the real client address |
-| `PROXY_SECRET` | Only behind `cloudflare/api-worker.js`. `/api` then answers nobody else |
-| `AI_SERVICE_RETRY_DELAY` | `1s`. Longer when the ai-service may be asleep |
-
-The actual `.env` file must remain local and should be included in `.gitignore`.
-
----
-
-# Database Migration
-
-NeuronixAI uses Flyway for database schema management.
-
-Database changes must be implemented through migration files.
-
-Example:
-
-```text
-db/migration/
-
-V1__create_users.sql
-V2__create_conversations.sql
-V3__create_documents.sql
-V4__create_document_chunks.sql
-```
-
-Never modify an already-applied migration in a shared development environment.
-
-Instead, create a new migration.
-
-Example:
-
-```text
-V5__add_agent_configuration.sql
-```
-
-Flyway automatically applies pending migrations when the application starts.
-
----
-
-# Testing
+Open http://localhost:5173. The first build downloads a lot and can take 20 minutes. Stop with `docker compose --profile app down`; the data stays.
+
+### Settings
+
+All settings are environment variables. `.env.example` has them with comments.
+
+| Name | Purpose | Example or default | Required |
+| --- | --- | --- | --- |
+| `DB_URL` | Database address | `jdbc:postgresql://localhost:5433/neuronix` | **Yes** |
+| `DB_USERNAME`, `DB_PASSWORD` | Database account | `neuronix` | **Yes** |
+| `JWT_SECRET` | Signs access tokens, at least 32 random bytes | `openssl rand -hex 32` | **Yes** |
+| `OPENAI_API_KEY` | Embeddings, and chat without the ai-service | `sk-...` | **Yes** |
+| `SPRING_PROFILES_ACTIVE` | `dev` prints emails and allows cookies without HTTPS. Never in production | `dev` | Local |
+| `APP_CORS_ALLOWED_ORIGINS` | Addresses of the frontend, with commas | `http://localhost:5173` | Production |
+| `AI_ORCHESTRATOR_ENABLED` | `true` uses the agents. `false` uses one model without documents | `false` | |
+| `AI_SERVICE_BASE_URL` | Address of the ai-service | `http://localhost:8001` | With agents |
+| `INTERNAL_TOKEN` | Shared with the ai-service, at least 32 characters | `openssl rand -hex 32` | With agents |
+| `AI_SERVICE_RETRY_DELAY` | Pause before calling a sleeping ai-service again | `1s` | |
+| `AI_SERVICE_GOOGLE_METADATA` | Only on Google Cloud Run | empty | |
+| `S3_BUCKET`, `AWS_REGION` | Storage for PDFs | `neuronix-ai-documents`, `eu-north-1` | For uploads |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Read by the AWS library, also for other S3-compatible storage | | For uploads |
+| `API_DOCS_ENABLED` | Swagger UI | `false` | |
+| `MAIL_MODE` | `log` (only with `dev`) or `smtp` | `smtp` | |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | Mail provider | port `587` | For emails |
+| `AUTH_EMAIL_VERIFICATION_ENABLED` | New accounts must enter an emailed code | `false` | |
+| `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | How long tokens live | `15m`, `14d` | |
+| `AUTH_COOKIE_SECURE`, `AUTH_COOKIE_SAME_SITE` | Refresh cookie | `true`, `Strict` | |
+| `FORWARD_HEADERS_STRATEGY` | `native` behind a trusted proxy | `none` | |
+| `PROXY_SECRET` | Only behind the Cloudflare Worker. `/api` then answers nobody else | empty | |
+| `REDIS_URL` | Shared counters for several servers | `redis://localhost:6380` | |
+| `JOBS_WORKERS` | PDFs processed at the same time | `2` | |
+| `DOCUMENTS_MAX_PER_USER`, `DOCUMENTS_MAX_PAGES` | Limits for PDFs | `100`, `300` | |
+| `AUTH_`, `CHAT_`, `UPLOAD_`, `API_RATE_LIMIT_PER_MINUTE` | Requests per minute | `30`, `20`, `120`, `300` | |
+| `CHAT_TOKENS_PER_DAY` | AI tokens per user in 24 hours | `200000` | |
+| `LOG_FORMAT` | `ecs` for JSON logs | empty | |
+| `METRICS_TOKEN` | Opens `/actuator/prometheus`. Not the same value as `INTERNAL_TOKEN` | empty: closed | |
+
+### Tests
 
 ```bash
 ./mvnw verify
+node --test cloudflare/api-worker.test.mjs
 ```
 
-Docker must be running: the tests start their own PostgreSQL. OpenAI, S3 and email are replaced by mocks, so tests cost nothing and need no secrets.
+Docker must be running: the tests start their own PostgreSQL. OpenAI, S3 and email are replaced, so tests cost nothing and need no keys. Tests of the whole system in a browser are in the [frontend repository](https://github.com/akumi07/NeuronixAi-frontend#tests).
 
----
+### Common problems
 
-# Authentication
-
-| Endpoint | Purpose |
+| Problem | Solution |
 | --- | --- |
-| `POST /api/v1/auth/register`, `/login` | Return an access token (15 minutes) and set the refresh cookie (14 days) |
-| `POST /api/v1/auth/refresh` | Exchanges the cookie for a new access token and a new cookie |
-| `POST /api/v1/auth/logout` | Ends this session |
-| `POST /api/v1/auth/change-password` | Needs the current password. Ends all sessions |
-| `POST /api/v1/auth/forgot-password/request`, `/verify-otp`, `/reset` | Password reset with an emailed 6-digit code |
-| `POST /api/v1/auth/verify-email-otp`, `/resend-otp` | Email verification, when `AUTH_EMAIL_VERIFICATION_ENABLED=true` |
-| `DELETE /api/v1/users/me/data` | Needs the password. Deletes all chats, documents, knowledge bases and notifications; the account stays |
+| `Could not resolve placeholder 'DB_URL'` | The `.env` file is not loaded. See above |
+| The Neon database is not found (`UnknownHostException`), for example with Jio in India | The provider's DNS does not know the address. Use `1.1.1.1` or `8.8.8.8` as DNS server in Windows |
+| Flyway: `Migration checksum mismatch` | A merged migration was changed. Undo that and add a new file |
+| `MAIL_MODE=log` stops the start | It works only with `SPRING_PROFILES_ACTIVE=dev` |
+| Sign-in works, but a reload signs you out | The browser refuses the cookie. Locally use the `dev` profile; live, frontend and API must share one domain |
+| Chat answers 503 `AI_UNAVAILABLE` | Is the ai-service running, with the same `INTERNAL_TOKEN`? Is the OpenAI key valid? |
+| Every search fails with many documents | pgvector is older than 0.8 |
+| Port 8080 is in use | Another backend is running, perhaps in the IDE or in Docker |
 
-The refresh token is in an `HttpOnly` cookie that JavaScript cannot read. If a used refresh token appears again after 30 seconds, the whole session ends.
+## API
 
-Every error has the same shape, and `error` is a stable code:
+All addresses start with `/api/v1`. Send `Authorization: Bearer <access token>`, except for the sign-in endpoints.
+
+| Area | Endpoints |
+| --- | --- |
+| Sign-in (`/auth`) | `POST register`, `login`, `refresh`, `logout`, `change-password`, `forgot-password/request`, `forgot-password/verify-otp`, `forgot-password/reset`, `verify-email-otp`, `resend-otp` |
+| Chat | `POST /chat/stream` (live events), `POST /chat` (one answer) |
+| Conversations (`/conversations`) | `GET` list and search, `GET /{id}/messages`, `PATCH /{id}`, `DELETE /{id}`, `POST /{id}/stop`, `GET /{id}/attachments` |
+| Documents (`/documents`) | `POST` one PDF, `POST /batch` up to 10, `GET`, `GET /{id}`, `POST /{id}/process` try again, `DELETE /{id}` |
+| Knowledge bases (`/knowledge-bases`) | `GET`, `POST`, `GET`, `PUT`, `DELETE /{id}`, `GET /{id}/documents`, `PUT`, `DELETE /{id}/documents/{documentId}` |
+| Notifications (`/notifications`) | `GET`, `GET /unread-count`, `POST /read?upToId=`, `GET`, `PUT /preferences`, `GET /stream` (live events) |
+| Account | `GET /users/me`, `DELETE /users/me/data` (needs the password), `GET /usage` |
+
+```bash
+curl -N http://localhost:8080/api/v1/chat/stream \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"message": "How many vacation days do I get?", "agent": "knowledge", "attachments": {"documentIds": [15]}}'
+```
+
+Only `message` is required. The stream sends `start`, `route`, `stage`, `tool` and `token`, and ends with `done` or `error`.
+
+Lists are arrays; the header `X-Has-More` says whether there is another page. Every error has the same shape, and `error` is a stable code:
 
 ```json
 {"timestamp": "...", "status": 404, "error": "DOCUMENT_NOT_FOUND", "message": "...", "path": "/api/v1/..."}
 ```
 
----
+**Internal:** `POST /internal/v1/rag/retrieve` finds passages for the ai-service. It needs the header `X-Internal-Token`. Don't make `/internal/**` reachable from the internet. Both directions are described in [docs/contracts/ai-service.yaml](docs/contracts/ai-service.yaml).
 
-# Chat and agents
+## Security
 
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /api/v1/chat` | Sends a message and returns the whole answer |
-| `POST /api/v1/chat/stream` | The same as Server-Sent Events |
-| `POST /api/v1/conversations/{id}/stop` | Stops the running answer. What was written stays |
-| `GET /api/v1/conversations/{id}/attachments` | What the agents may read in this chat |
-| `GET /api/v1/usage` | Tokens and messages of the last 24 hours, stored documents, and the limits |
+- **Sessions:** access tokens live 15 minutes. Refresh tokens change on every use, are in an `HttpOnly` cookie and are stored only as a keyed hash. A stolen one that is used again ends the session.
+- **Access:** every query contains the user. Other users' things answer 404. A test reads all endpoints from Spring and fails when a new one is not protected.
+- **Password reset:** 6-digit codes, 10 minutes, 5 guesses, the same answer for unknown emails.
+- **Limits:** per minute, 3 answers at a time, a daily token budget. Too many requests get 429 with `Retry-After`.
+- **Uploads:** the content must be a PDF; limits for size, pages and number; random names in the storage.
+- **Secrets** come only from environment variables. The ai-service, the metrics and the proxy have separate ones.
 
-```json
-{"conversationId": 5, "message": "How many vacation days do I get?", "agent": "knowledge",
- "attachments": {"knowledgeBaseIds": [2], "documentIds": []}}
-```
+[SECURITY_REVIEW.md](SECURITY_REVIEW.md) has the findings, the checks and the open points. Found a problem? Please contact the author and don't open a public issue.
 
-- Only `message` is required. Without `agent` (`general`, `knowledge`, `planning`, `coding`, `research`), NeuronixAI
-  chooses one. `attachments` stay with the conversation until a message changes them.
-- The stream sends `start`, then `route`, `stage`, `tool` and `token` while the agents work, and `done` or `error` at the
-  end.
-- If the browser leaves, the task goes on and the user gets a `TASK_DONE` notification.
-- An answer with the status `INTERRUPTED` can be continued: send the message `continue`.
+## Deployment and monitoring
 
-The agents run in the [ai-service](https://github.com/akumi07/NeuronixAi-pythonservice). To use them, start it, give both
-services the same `INTERNAL_TOKEN` and set `AI_ORCHESTRATOR_ENABLED=true`. While it is `false`, chat uses a single model
-without agents or documents. Both sides follow `docs/contracts/ai-service.yaml`.
+The live site runs on Railway (this backend, the ai-service, the file storage), Neon (PostgreSQL), Vercel (frontend) and a Cloudflare Worker for `api.neuronixai.site`. All steps, other hosting options and the way back to an earlier version are in **[DEPLOYMENT.md](DEPLOYMENT.md)**.
 
----
+- **CI:** every pull request runs all tests (`.github/workflows/ci.yml`).
+- **CD:** Railway deploys every merge into `main`. `deploy.yml` does the same for Google Cloud, once its variables are set.
+- **After a deployment:** `scripts/smoke-test.sh` checks the real site.
+- **Health:** `/actuator/health/liveness` and `/readiness` don't touch the database, so a serverless one can sleep. `/actuator/health` does.
+- **Logs:** each request has an id in every log line, in the header `X-Correlation-Id`, and in the ai-service.
+- **Metrics:** set `METRICS_TOKEN`, run `docker compose --profile monitoring up -d` and open Grafana at http://localhost:3000 (user `admin`, password `admin` or `GRAFANA_PASSWORD`).
 
-# Background jobs
+## Limitations and roadmap
 
-Slow work runs through a queue: the `jobs` table. A job is saved in the same transaction as the change that needs it, so a crash cannot lose it. After a restart, the server continues with unfinished jobs; one that was running is taken over within 2 minutes.
+- Live notifications, "stop" and the limit of 3 answers work inside one server. Several servers would need Redis for them.
+- Scanned PDFs without text are not supported.
+- Emails need a mail provider. The live site has none yet, so "forgot password" can't deliver a code there.
+- Next: search by words **and** meaning, regular tests of answer quality, an index for the list of conversations, alerts.
 
-A failed job is tried 5 times, with growing pauses (about 40 minutes in total). Then it stays in the table as `DEAD` and the document shows `FAILED`; the user can start it again. To see dead jobs: `SELECT * FROM jobs WHERE status = 'DEAD';`
+Load test results and their conditions: [load-test/README.md](load-test/README.md).
 
-To add a kind of job, add a `JobType` and a `JobConsumer`. Jobs can run twice, so running one again must do no harm.
+## Contributing
 
----
+1. Create a branch from `main`: `feature/<name>` or `fix/<name>`.
+2. Make small commits that say what changes, for example `Add retry for failed uploads`.
+3. Run `./mvnw verify`.
+4. Open a pull request: what, why, how you tested it, new settings and migrations. Akash reviews and merges. Nobody pushes to `main`.
 
-# Notifications
+**A change of the database:** add `src/main/resources/db/migration/V<next number>__what_it_does.sql`. Never change a file that is merged. The application applies it at the next start, and Hibernate checks that the entities fit.
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /api/v1/notifications?page=0&size=20` | Newest first. Kept for 90 days |
-| `GET /api/v1/notifications/unread-count` | `{"unread": 3}` |
-| `POST /api/v1/notifications/read?upToId=42` | Marks this one and all older ones as read |
-| `GET`, `PUT /api/v1/notifications/preferences` | `{"DOCUMENT_READY": true, "DOCUMENT_FAILED": true, "TASK_DONE": true}` |
-| `GET /api/v1/notifications/stream` | Server-Sent Events with the usual `Authorization` header |
+**A new kind of background work:** add a `JobType` and a `JobConsumer`.
 
-The stream ends after 10 minutes; connect again with a fresh token. Each connection starts with a `connected` event: read the list then, so nothing is missed. A stream only shows events of the server it is connected to. With several servers, other notifications appear at the next reconnect.
+**A new agent:** most of the work is in the [ai-service](https://github.com/akumi07/NeuronixAi-pythonservice#contributing). Here, add the name to `AgentName` and to the contract.
 
----
+Never commit `.env`, keys or tokens. More rules for this repository are in [CLAUDE.md](CLAUDE.md).
 
-# Rate limits and Redis
+## Author
 
-Limits per minute: 30 sign-in requests per IP address; per user 20 chat messages, 120 uploads and 300 requests in total. Beyond that the API answers 429 with a `Retry-After` header. The values are in `.env.example`.
+**Akash Mishra** · [GitHub](https://github.com/akumi07) · LinkedIn: _add your address here_
 
-Counters and signed-out tokens are kept in Redis when `REDIS_URL` is set. Without it they stay in memory, which is fine for one server but is lost on a restart. If Redis fails, the app keeps working with its own memory. For local use, `docker compose up -d` starts Redis at `redis://localhost:6380`.
+Thanks to everyone in the [list of contributors](https://github.com/akumi07/NeuronixAI/graphs/contributors).
 
----
-
-# Logs
-
-Every request has an id. It is in each log line of that request and in the `X-Correlation-Id` response header, and the ai-service uses the same id. To trace a problem, search both logs for it. Set `LOG_FORMAT=ecs` in production for JSON logs.
-
----
-
-# Run everything in Docker
-
-This starts the frontend, the backend, the ai-service, the database and Redis. You need the three repositories next to each other: `backend`, `ai-service` and `frontend/NeuronixAi-frontend`. For other folders, set `AI_SERVICE_DIR` and `FRONTEND_DIR`.
-
-1. Fill in the `.env` here (`JWT_SECRET`, `INTERNAL_TOKEN`, `OPENAI_API_KEY`; for uploads also `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`) and in the ai-service (`OPENAI_API_KEY`). The database settings are not used.
-2. Stop a backend that runs in your IDE, because it uses the same port.
-3. `docker compose --profile app up -d --build`. The first time downloads a lot and can take 20 minutes.
-4. Open http://localhost:5173.
-
-To see the logs: `docker compose logs -f backend ai-service`. To stop: `docker compose --profile app down`. The data stays.
-
----
-
-# Deployment
-
-[DEPLOYMENT.md](DEPLOYMENT.md) describes the hosting options with their costs, all steps, and how to go back to an earlier version. `.github/workflows/deploy.yml` puts every merge into `main` online once the repository variables for Google Cloud are set; until then it does nothing. `scripts/smoke-test.sh` checks a deployed app.
-
----
-
-# Monitoring
-
-`GET /actuator/prometheus` shows numbers for Prometheus: answers, processed PDFs, background jobs, requests, memory and database connections. It needs `METRICS_TOKEN` as a bearer token, and rejects every request while that is blank. The ai-service offers its own numbers at `/metrics` (chosen agents, tokens, estimated cost).
-
-To see both in a dashboard on your computer:
-
-1. Create a token with `openssl rand -hex 32` and set it as `METRICS_TOKEN` in the `.env` of the backend and of the ai-service. Start both.
-2. Run `docker compose --profile monitoring up -d` here. Compose reads the token from `.env`.
-3. Open http://localhost:3000 and sign in as `admin` with the password `admin`, or the one in `GRAFANA_PASSWORD`.
-
-The dashboard is `docker/monitoring/dashboard.json`. It can be imported into any Grafana, also the free cloud version.
-
----
-
-# Documents
-
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /api/v1/documents` | Uploads one PDF (`file`, up to 10 MB) and starts processing |
-| `POST /api/v1/documents/batch` | Uploads up to 10 PDFs (`files`, 50 MB together). Returns one result per file |
-| `GET /api/v1/documents?page=0&size=100` | Newest first. The `X-Has-More` header says whether another page exists |
-| `GET /api/v1/documents/{id}` | One document with its status |
-| `POST /api/v1/documents/{id}/process` | Tries again after a failure |
-| `DELETE /api/v1/documents/{id}` | Deletes the file, its text and its embeddings |
-
-The status goes from `QUEUED` to `PROCESSING` to `READY` or `FAILED` (then `failureReason` explains why). `UPLOADED` marks documents from before processing was automatic; start them with `/process`. Uploading the same file twice returns the existing document. Limits: `DOCUMENTS_MAX_PER_USER` and `DOCUMENTS_MAX_PAGES`.
-
-Both upload endpoints accept an optional `knowledgeBaseId`.
-
-## Knowledge bases
-
-A knowledge base is a named group of documents. A document can be in several of them and is stored once.
-
-| Endpoint | Purpose |
-| --- | --- |
-| `GET`, `POST /api/v1/knowledge-bases` | List (with document counts) or create: `{"name": "...", "description": "..."}` |
-| `GET`, `PUT`, `DELETE /api/v1/knowledge-bases/{id}` | Read, change or delete. Deleting keeps the documents |
-| `GET /api/v1/knowledge-bases/{id}/documents` | Its documents |
-| `PUT`, `DELETE /api/v1/knowledge-bases/{id}/documents/{documentId}` | Add or remove one document |
-
-## Internal search API
-
-`POST /internal/v1/rag/retrieve` returns the passages that match a question, with document and page. Only the ai-service may call it, with the header `X-Internal-Token`. Both services need the same `INTERNAL_TOKEN` (at least 32 characters); without one, Java rejects every call. The contract is in `docs/contracts/ai-service.yaml`. Do not make `/internal/**` reachable from the internet.
-
-Searching needs pgvector 0.8 or later.
-
-## File storage
-
-The AWS user needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket.
-
----
-
-# AI / Agent Architecture
-
-NeuronixAI is designed around specialized AI agents.
-
-The core abstraction should allow agents to share a common contract while maintaining domain-specific behavior.
-
-Conceptually:
-
-```text
-Agent
-  │
-  ├── WriterAgent
-  ├── CodeAgent
-  ├── CodeReviewerAgent
-  ├── EventPlannerAgent
-  ├── YouTubeSummaryAgent
-  └── RagAgent
-```
-
-Each agent should define:
-
-```text
-Purpose
-Input
-Output
-System Prompt
-Tools
-Knowledge Sources
-Model Configuration
-Evaluation
-```
-
-A future agent should be added without requiring major changes to existing agents.
-
----
-
-# RAG Architecture
-
-The RAG pipeline will allow NeuronixAI to retrieve relevant information before generating an answer.
-
-Conceptually:
-
-```text
-Document
-   │
-   ▼
-Text Extraction
-   │
-   ▼
-Chunking
-   │
-   ▼
-Embedding Generation
-   │
-   ▼
-Vector Storage
-   │
-   ▼
-User Query
-   │
-   ▼
-Query Embedding
-   │
-   ▼
-Similarity Search
-   │
-   ▼
-Relevant Chunks
-   │
-   ▼
-Context
-   │
-   ▼
-LLM
-   │
-   ▼
-Response
-```
-
-The RAG implementation will be expanded as the project progresses.
-
----
-
-# Future Agents
-
-NeuronixAI is planned to support specialized agents including:
-
-## RAG / Knowledge Agent
-
-Responsible for:
-
-* Document understanding
-* Knowledge retrieval
-* Context generation
-* Grounded responses
-
-## Writer Agent
-
-Responsible for:
-
-* Articles
-* Blogs
-* Emails
-* Social media content
-* Creative writing
-* Professional writing
-
-## Code Writing Agent
-
-Responsible for:
-
-* Code generation
-* Code explanation
-* Refactoring
-* Implementation assistance
-
-## Code Reviewer Agent
-
-Responsible for:
-
-* Code quality analysis
-* Bug detection
-* Security concerns
-* Performance issues
-* Best-practice recommendations
-
-## Event Planner Agent
-
-Responsible for:
-
-* Event planning
-* Schedules
-* Task planning
-* Itineraries
-* Event recommendations
-
-## YouTube Summary Agent
-
-Responsible for:
-
-```text
-YouTube URL
-    ↓
-Video information/transcript
-    ↓
-Content processing
-    ↓
-AI analysis
-    ↓
-Summary
-    ↓
-Key points / insights
-```
-
-Additional agents can be introduced later.
-
----
-
-# Documentation
-
-Detailed technical documentation should be maintained under:
-
-```text
-docs/
-```
-
-Recommended documentation areas:
-
-```text
-docs/
-├── architecture/
-│   ├── system-architecture.md
-│   ├── agent-architecture.md
-│   └── data-flow.md
-│
-├── api/
-│   ├── authentication.md
-│   ├── users.md
-│   ├── conversations.md
-│   └── agents.md
-│
-├── database/
-│   ├── schema.md
-│   └── migrations.md
-│
-├── agents/
-│   ├── rag-agent.md
-│   ├── writer-agent.md
-│   ├── code-agent.md
-│   ├── code-reviewer-agent.md
-│   ├── event-planner-agent.md
-│   └── youtube-summary-agent.md
-│
-└── development/
-    ├── local-setup.md
-    ├── coding-guidelines.md
-    └── troubleshooting.md
-```
-
-The documentation should be updated whenever a significant architectural or API change is introduced.
-
----
-
-# Contributing
-
-Before contributing:
-
-1. Pull the latest `main`.
-2. Create a feature/fix branch.
-3. Implement the change.
-4. Write or update tests.
-5. Verify the application locally.
-6. Commit using the project's commit convention.
-7. Push the branch.
-8. Create a Pull Request.
-9. Address review comments.
-10. Merge only after approval.
-
-Do not push directly to `main` unless explicitly authorized.
-
----
-
-# Project Status
-
-NeuronixAI is currently under active development.
-
-### Current foundation
-
-* Spring Boot backend
-* Java 21
-* PostgreSQL
-* Docker
-* Flyway
-* Spring Security
-* Initial user management
-* REST API foundation
-* AI architecture planning
-
-### Upcoming development
-
-```text
-Core Backend
-     ↓
-Agent Architecture
-     ↓
-LLM Integration
-     ↓
-RAG Pipeline
-     ↓
-Specialized Agents
-     ├── Writer
-     ├── Code
-     ├── Code Reviewer
-     ├── Event Planner
-     └── YouTube Summary
-     ↓
-Agent Orchestration
-     ↓
-Production-ready AI Platform
-```
-
----
-
-# Maintainers
-
-NeuronixAI is developed collaboratively through GitHub.
-
-All contributors are expected to follow the project's:
-
-* Architecture
-* API contracts
-* Git workflow
-* Coding standards
-* Testing standards
-* Documentation standards
-
----
-
-## Quick Start
-
-For an experienced developer, the basic setup is:
-
-```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
-
-cd NeuronixAi
-
-cd backend-spring
-
-docker compose up -d
-
-.\mvnw.cmd spring-boot:run
-```
-
-Then verify:
-
-```text
-GET /actuator/health
-```
-
-Expected:
-
-```json
-{
-  "status": "UP"
-}
-```
-
-If this works, the NeuronixAI backend is successfully running locally.
+**License:** none has been chosen yet, so all rights are reserved.
