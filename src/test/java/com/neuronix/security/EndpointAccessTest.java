@@ -10,12 +10,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -41,6 +43,8 @@ class EndpointAccessTest extends IntegrationTest {
     @Autowired
     @Qualifier("requestMappingHandlerMapping")
     private RequestMappingHandlerMapping mapping;
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @BeforeEach
     void signIn() throws Exception {
@@ -135,6 +139,49 @@ class EndpointAccessTest extends IntegrationTest {
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(body).doesNotContain("Stolen");
         }
+    }
+
+    /** Every list and overview, also ones that are added later: nothing of the owner appears for somebody else. */
+    @Test
+    void listsShowOnlyYourOwnThings() throws Exception {
+        String mark = "mark" + UUID.randomUUID().toString().replace("-", "");
+        long document = uploadPdf(mark + ".pdf", Pdfs.withPages("Private text"));
+        awaitStatus(document, "READY");
+        send("/api/v1/chat", "{\"message\":\"%s\"}".formatted(mark));
+        send("/api/v1/knowledge-bases", "{\"name\":\"%s\"}".formatted(mark));
+        String owner = bearer;
+        String stranger = registerAndGetBearer(uniqueEmail());
+
+        int showsTheMark = 0;
+        List<String> leaks = new ArrayList<>();
+        for (Endpoint endpoint : endpoints()) {
+            if (endpoint.method() != HttpMethod.GET || endpoint.path().contains("{")
+                    || PUBLIC.contains(endpoint.path()) || endpoint.path().endsWith("/stream")) {
+                continue;
+            }
+            showsTheMark += read(endpoint.path(), owner).contains(mark) ? 1 : 0;
+            if (read(endpoint.path(), stranger).contains(mark)) {
+                leaks.add(endpoint.path());
+            }
+        }
+        // Chats, documents and knowledge bases at least. Otherwise this test would prove nothing.
+        assertThat(showsTheMark).isGreaterThanOrEqualTo(3);
+        assertThat(leaks).isEmpty();
+        assertThat(read("/api/v1/usage", owner)).doesNotContain("\"tokensUsed\":0,");
+        assertThat(read("/api/v1/usage", stranger)).contains("\"tokensUsed\":0,");
+    }
+
+    private String read(String path, String authorization) throws Exception {
+        return mvc.perform(get(path).header("Authorization", authorization))
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void passwordsAreStoredOnlyAsBcryptHashes() throws Exception {
+        String email = uniqueEmail();
+        registerAndGetBearer(email);
+        assertThat(jdbc.queryForObject("select password from users where email = ?", String.class, email))
+                .startsWith("$2").hasSize(60).doesNotContain(PASSWORD);
     }
 
     /** CVE-2026-142242: jjwt unpacks encrypted tokens without a size limit. Ours are signed, so it must never start. */
