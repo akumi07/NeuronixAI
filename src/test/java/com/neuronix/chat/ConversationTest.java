@@ -14,6 +14,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -109,6 +110,8 @@ class ConversationTest extends IntegrationTest {
 
         send(id, "Lost").andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error").value("AI_UNAVAILABLE"));
+        reset(llmClient); // now it sends no text at all
+        send(id, "Lost").andExpect(status().isServiceUnavailable());
         mvc.perform(get(CONVERSATIONS + "/{id}/messages", id).header("Authorization", bearer))
                 .andExpect(jsonPath("$", hasSize(2)));
     }

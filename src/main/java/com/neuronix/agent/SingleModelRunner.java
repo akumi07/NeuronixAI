@@ -1,6 +1,7 @@
 package com.neuronix.agent;
 
 import com.neuronix.ai.LlmClient;
+import com.neuronix.exception.AiUnavailableException;
 import com.neuronix.exception.ConflictException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -37,6 +38,9 @@ class SingleModelRunner implements AgentRunner {
         String answer = llmClient.generateResponse(prompt);
         if (control.isStopped()) {
             throw new TurnStoppedException();
+        }
+        if (answer == null || answer.isBlank()) {
+            throw new AiUnavailableException(new IllegalStateException("The model sent no text"));
         }
         if (request.partialAnswer() != null) {
             listener.accept(new TurnEvent.Resume(0, true)); // it can only answer again

@@ -11,6 +11,8 @@ import org.springframework.test.web.servlet.ResultActions;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.greaterThan;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -25,6 +27,7 @@ class DeleteDataTest extends IntegrationTest {
 
     @BeforeEach
     void twoUsersWithData() throws Exception {
+        when(llmClient.generateResponse(any())).thenReturn("Answer");
         other = userWithData();
         bearer = userWithData();
     }
