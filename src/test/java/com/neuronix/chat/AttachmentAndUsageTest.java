@@ -30,8 +30,7 @@ class AttachmentAndUsageTest extends IntegrationTest {
     @BeforeEach
     void signIn() throws Exception {
         bearer = registerAndGetBearer(uniqueEmail());
-        agents.play((request, listener, control) -> new TurnEvent.Done("ok", AgentName.GENERAL, "r", List.of(),
-                List.of(), List.of(), "completed", new TurnEvent.Usage(tokens, 5)));
+        agents.play((request, listener, control) -> TurnEvent.Done.of("ok", AgentName.GENERAL, "r", List.of(), "completed", new TurnEvent.Usage(tokens, 5)));
     }
 
     @AfterEach

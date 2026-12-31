@@ -14,6 +14,8 @@ import java.util.List;
  * @param agent       who answered, missing for messages of the user
  * @param routeReason why this agent was chosen
  * @param stages      finished steps of a task that several agents worked on
+ * @param team        everyone who should work on it, in order
+ * @param steps       time, tokens and result of every step
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record MessageResponse(
@@ -26,7 +28,9 @@ public record MessageResponse(
         String routeReason,
         List<AnswerDetails.Citation> citations,
         List<TurnEvent.Source> sources,
-        List<AgentName> stages
+        List<AgentName> stages,
+        List<AgentName> team,
+        List<TurnEvent.Step> steps
 ) {
     public static MessageResponse of(Message message) {
         AnswerDetails details = message.getDetails();
@@ -34,6 +38,8 @@ public record MessageResponse(
                 message.getStatus(), message.getAgent(), message.getRouteReason(),
                 details == null ? null : details.citations(),
                 details == null ? null : details.sources(),
-                details == null ? null : details.stages());
+                details == null ? null : details.stages(),
+                details == null ? null : details.team(),
+                details == null ? null : details.steps());
     }
 }

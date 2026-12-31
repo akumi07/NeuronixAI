@@ -41,7 +41,7 @@ class AgentChatTest extends IntegrationTest {
     void signIn() throws Exception {
         bearer = registerAndGetBearer(uniqueEmail());
         agents.play((request, listener, control) -> {
-            listener.accept(new TurnEvent.Route(AgentName.CODING, "You asked for code."));
+            listener.accept(new TurnEvent.Route(AgentName.CODING, "You asked for code.", List.of()));
             listener.accept(new TurnEvent.Token("Hello "));
             listener.accept(new TurnEvent.Token("world"));
             return done("Hello world", "completed");
@@ -55,8 +55,7 @@ class AgentChatTest extends IntegrationTest {
     }
 
     private static TurnEvent.Done done(String answer, String status, TurnEvent.Citation... citations) {
-        return new TurnEvent.Done(answer, AgentName.CODING, "You asked for code.", List.of(citations), List.of(),
-                List.of(), status, USAGE);
+        return TurnEvent.Done.of(answer, AgentName.CODING, "You asked for code.", List.of(citations), status, USAGE);
     }
 
     private ResultActions send(String path, String body) throws Exception {
@@ -80,7 +79,7 @@ class AgentChatTest extends IntegrationTest {
     /** Writes one word and then waits until it is stopped. */
     private void playSlowAgent() {
         agents.play((request, listener, control) -> {
-            listener.accept(new TurnEvent.Route(AgentName.PLANNING, "Plan"));
+            listener.accept(new TurnEvent.Route(AgentName.PLANNING, "Plan", List.of()));
             listener.accept(new TurnEvent.Token("Partial"));
             await().atMost(20, TimeUnit.SECONDS).until(() -> control.isStopped() || release.getCount() == 0);
             throw new TurnStoppedException();
@@ -159,8 +158,10 @@ class AgentChatTest extends IntegrationTest {
     @Test
     void anAnswerOfACrashedServerCanBeContinued() throws Exception {
         Integer id = conversationOf(send("/api/v1/chat", "{\"message\":\"Hi\"}"));
-        jdbc.update("update messages set status = 'RUNNING', content = '', created_at = created_at - interval '1 hour' "
+        jdbc.update("update messages set status = 'RUNNING', content = '' "
                 + "where role = 'ASSISTANT' and conversation_id = ?", id);
+        send("/api/v1/chat", message(id, "continue")).andExpect(status().isConflict()); // it may still be working
+        jdbc.update("update conversations set updated_at = updated_at - interval '1 hour' where id = ?", id);
 
         send("/api/v1/chat", message(id, "continue")).andExpect(status().isOk());
         assertThat(agents.requests.getLast().resume()).isTrue();

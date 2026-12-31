@@ -31,6 +31,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** Answers messages with the agents, in one piece or as a stream. */
 @Service
@@ -60,7 +61,8 @@ public class ChatService {
         User user = currentUserService.getCurrentUser();
         RunningTurns.Running running = runningTurns.begin(user.getId());
         try {
-            Turn turn = start(user, request, running);
+            Turn turn = store.start(user, request);
+            runningTurns.belongsTo(running, turn.conversationId());
             return answer(turn, running, event -> { });
         } finally {
             runningTurns.end(running);
@@ -72,10 +74,19 @@ public class ChatService {
      * away, the task still finishes and the user gets a notification.
      */
     public SseEmitter stream(ChatRequest request) {
+        return stream(user -> store.start(user, request));
+    }
+
+    public SseEmitter continueAnswer(Long conversationId) {
+        return stream(user -> store.continueAnswer(user, conversationId));
+    }
+
+    private SseEmitter stream(Function<User, Turn> start) {
         User user = currentUserService.getCurrentUser();
         RunningTurns.Running running = runningTurns.begin(user.getId());
         try {
-            Turn turn = start(user, request, running);
+            Turn turn = start.apply(user);
+            runningTurns.belongsTo(running, turn.conversationId());
             BrowserStream browser = new BrowserStream(aiService.turnTimeout().plus(Duration.ofMinutes(1)));
             Map<String, String> logContext = MDC.getCopyOfContextMap();
             turnThreads.execute(() -> {
@@ -93,12 +104,6 @@ public class ChatService {
             runningTurns.end(running);
             throw exception;
         }
-    }
-
-    private Turn start(User user, ChatRequest request, RunningTurns.Running running) {
-        Turn turn = store.start(user, request);
-        runningTurns.belongsTo(running, turn.conversationId());
-        return turn;
     }
 
     private void answer(Turn turn, RunningTurns.Running running, BrowserStream browser) {
@@ -148,26 +153,28 @@ public class ChatService {
     }
 
     private ChatResponse runAndSave(Turn turn, RunningTurns.Running running, Consumer<TurnEvent> listener) {
-        TurnProgress progress = new TurnProgress(listener);
+        TurnProgress progress = new TurnProgress(turn, listener);
         TurnEvent.Done done;
         try {
             done = agents.run(turn.request(), progress, running.control());
         } catch (TurnStoppedException exception) {
             return store.interrupt(turn, progress);
         } catch (RuntimeException exception) {
-            if (progress.getText().isEmpty()) {
-                store.undo(turn);
+            if (!progress.isWritten()) {
+                store.undo(turn, progress);
                 throw exception;
             }
             log.warn("The answer stopped early: {}", exception.toString());
             return store.interrupt(turn, progress);
         }
-        return store.finish(turn, done);
+        return store.finish(turn, done, progress);
     }
 
     private static String nameOf(TurnEvent event) {
         return switch (event) {
             case TurnEvent.Route route -> "route";
+            case TurnEvent.Resume resume -> "resume";
+            case TurnEvent.Usage usage -> "usage";
             case TurnEvent.Stage stage -> "stage";
             case TurnEvent.Tool tool -> "tool";
             case TurnEvent.Token token -> "token";

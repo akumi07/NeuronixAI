@@ -38,9 +38,12 @@ class SingleModelRunner implements AgentRunner {
         if (control.isStopped()) {
             throw new TurnStoppedException();
         }
+        if (request.partialAnswer() != null) {
+            listener.accept(new TurnEvent.Resume(0, true)); // it can only answer again
+        }
         listener.accept(new TurnEvent.Token(answer));
         long inputChars = prompt.stream().mapToLong(message -> message.getText().length()).sum();
-        return new TurnEvent.Done(answer, AgentName.GENERAL, null, List.of(), List.of(), List.of(), "completed",
+        return TurnEvent.Done.of(answer, AgentName.GENERAL, null, List.of(), "completed",
                 new TurnEvent.Usage(inputChars / CHARS_PER_TOKEN, answer.length() / CHARS_PER_TOKEN));
     }
 

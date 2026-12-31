@@ -192,6 +192,8 @@ class AiServiceClient implements AgentRunner {
                 String data = line.substring("data: ".length());
                 switch (name) {
                     case "route" -> listener.accept(parse(data, TurnEvent.Route.class));
+                    case "resume" -> listener.accept(parse(data, TurnEvent.Resume.class));
+                    case "usage" -> listener.accept(parse(data, TurnEvent.Usage.class));
                     case "stage" -> listener.accept(parse(data, TurnEvent.Stage.class));
                     case "tool" -> listener.accept(parse(data, TurnEvent.Tool.class));
                     case "token" -> listener.accept(parse(data, TurnEvent.Token.class));
@@ -211,7 +213,7 @@ class AiServiceClient implements AgentRunner {
 
     private static RuntimeException toException(TurnError error) {
         return switch (error.error()) {
-            case "DOCUMENTS_UNAVAILABLE", "TURN_TIMEOUT" ->
+            case "DOCUMENTS_UNAVAILABLE", "TURN_TIMEOUT", "TURN_LIMIT_REACHED" ->
                     new TurnFailedException(error.error(), error.message(), null);
             default -> new AiUnavailableException(null);
         };

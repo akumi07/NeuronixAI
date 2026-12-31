@@ -86,6 +86,11 @@ public class Message {
         this.details = details;
     }
 
+    /** The answer is continued. Its text stays visible until there is a new one. */
+    void markRunning() {
+        this.status = MessageStatus.RUNNING;
+    }
+
     /** For an answer whose server stopped before it could save anything. */
     void markInterrupted() {
         this.status = MessageStatus.INTERRUPTED;
