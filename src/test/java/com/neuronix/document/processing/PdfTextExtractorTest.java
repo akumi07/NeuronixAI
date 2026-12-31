@@ -30,6 +30,7 @@ class PdfTextExtractorTest {
     @Test
     void explainsWhyAPdfCannotBeRead() throws Exception {
         assertFails("%PDF-1.7 nonsense".getBytes(), FailureReason.UNREADABLE);
+        assertFails(new byte[0], FailureReason.UNREADABLE);
         assertFails(Pdfs.withPassword("secret", "text"), FailureReason.PASSWORD_PROTECTED);
         assertFails(Pdfs.withPages("1", "2", "3", "4"), FailureReason.TOO_MANY_PAGES);
     }
