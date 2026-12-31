@@ -180,7 +180,7 @@ class EndpointAccessTest extends IntegrationTest {
     void passwordsAreStoredOnlyAsBcryptHashes() throws Exception {
         String email = uniqueEmail();
         registerAndGetBearer(email);
-        assertThat(jdbc.queryForObject("select password from users where email = ?", String.class, email))
+        assertThat(jdbc.queryForObject("select password_hash from users where email = ?", String.class, email))
                 .startsWith("$2").hasSize(60).doesNotContain(PASSWORD);
     }
 
