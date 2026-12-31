@@ -38,7 +38,7 @@ class AiServiceClientTest {
 
             """;
     private static final TurnRequest REQUEST = new TurnRequest("r1", 1L, 5L, "Hello", null, List.of(9L),
-            List.of(new TurnRequest.Past("user", "Before")), false);
+            List.of(new TurnRequest.Past("user", "Before")), false, null);
 
     private final AtomicInteger calls = new AtomicInteger();
     private final List<TurnEvent> events = new ArrayList<>();
@@ -140,10 +140,21 @@ class AiServiceClientTest {
                     event: route
                     data: {"agent":"coding","routeReason":"You asked for code."}
 
+                    event: usage
+                    data: {"inputTokens":12,"outputTokens":0}
+
+                    event: resume
+                    data: {"keep":4,"restarted":false}
+
                     : working
 
                     event: stage
                     data: {"agent":"knowledge","status":"started"}
+
+                    event: stage
+                    data: {"agent":"knowledge","status":"failed","result":{"id":"r1-1","agent":"knowledge",\
+                    "status":"failed","uses":[],"startedAt":"2026-12-31T10:00:00Z",\
+                    "finishedAt":"2026-12-31T10:00:02Z","inputTokens":5,"outputTokens":1,"error":"AiUnavailable"}}
 
                     event: tool
                     data: {"name":"web search","status":"failed"}
@@ -163,8 +174,12 @@ class AiServiceClientTest {
                 "{\"requestId\":\"r1\",\"userId\":1,\"conversationId\":5,\"message\":\"Hello\",\"documentIds\":[9],"
                         + "\"history\":[{\"role\":\"user\",\"content\":\"Before\"}],\"resume\":false}");
         assertThat(events).containsExactly(
-                new TurnEvent.Route(AgentName.CODING, "You asked for code."),
-                new TurnEvent.Stage(AgentName.KNOWLEDGE, "started"),
+                new TurnEvent.Route(AgentName.CODING, "You asked for code.", List.of()),
+                new TurnEvent.Usage(12, 0),
+                new TurnEvent.Resume(4, false),
+                new TurnEvent.Stage(AgentName.KNOWLEDGE, "started", null),
+                new TurnEvent.Stage(AgentName.KNOWLEDGE, "failed", new TurnEvent.Step("r1-1", AgentName.KNOWLEDGE, "failed",
+                        List.of(), "2026-12-31T10:00:00Z", "2026-12-31T10:00:02Z", 5, 1, "AiUnavailable")),
                 new TurnEvent.Tool("web search", "failed"),
                 new TurnEvent.Token("Grüße\n"));
         assertThat(done.citations()).containsExactly(new TurnEvent.Citation(1, 9L, 2, 3L, "s"));

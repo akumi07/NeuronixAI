@@ -10,6 +10,7 @@ import java.util.List;
  * @param selectedAgent null lets the ai-service choose
  * @param history       oldest first, without the new message
  * @param resume        go on with the stopped task of this conversation
+ * @param partialAnswer with resume: the text of the part that was not finished, to go on from there; or null
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record TurnRequest(
@@ -20,7 +21,8 @@ public record TurnRequest(
         AgentName selectedAgent,
         List<Long> documentIds,
         List<Past> history,
-        boolean resume
+        boolean resume,
+        String partialAnswer
 ) {
     /** @param role "user" or "assistant" */
     public record Past(String role, String content) {

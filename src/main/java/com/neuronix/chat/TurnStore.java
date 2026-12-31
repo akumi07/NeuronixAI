@@ -72,21 +72,54 @@ class TurnStore {
         conversation.updateTimestamp();
         Message question = messages.save(Message.question(conversation, request.message()));
         Message answer = messages.save(Message.runningAnswer(conversation));
-        List<TurnRequest.Past> history = newestFirst.reversed().stream()
+        return new Turn(
+                new TurnRequest(UUID.randomUUID().toString(), user.getId(), conversation.getId(), request.message(),
+                        request.agent(), documentIds, history(newestFirst), resume, null),
+                conversation.getTitle(), question.getId(), answer.getId(), isNew, null);
+    }
+
+    /** Goes on with the last answer of the conversation, in the same message. */
+    @Transactional
+    public Turn continueAnswer(User user, Long conversationId) {
+        usage.requireTokensLeft(user.getId());
+        Conversation conversation = conversations.findLockedByIdAndUser(conversationId, user)
+                .orElseThrow(() -> new ConversationNotFoundException("Conversation not found"));
+        List<Message> newestFirst = messages.findByConversationAndIdLessThanOrderByIdDesc(
+                conversation, Long.MAX_VALUE, PageRequest.of(0, HISTORY_LIMIT + 2)).getContent();
+        if (newestFirst.size() < 2 || !canContinue(newestFirst.getFirst())) {
+            throw new ConflictException("NOTHING_TO_CONTINUE", "The last answer is already complete");
+        }
+        Message answer = newestFirst.getFirst();
+        Message question = newestFirst.get(1);
+        List<Long> documentIds = attachments.readyDocuments(conversationId, user.getId());
+        AnswerDetails details = answer.getDetails() == null ? AnswerDetails.NONE : answer.getDetails();
+        String content = answer.getContent();
+        int unfinishedFrom = details.unfinishedFrom() == null
+                ? 0 : Math.min(details.unfinishedFrom(), content.length());
+
+        conversation.updateTimestamp();
+        answer.markRunning();
+        boolean oneAgent = details.team() == null || details.team().isEmpty();
+        return new Turn(
+                new TurnRequest(UUID.randomUUID().toString(), user.getId(), conversationId, question.getContent(),
+                        oneAgent ? answer.getAgent() : null, documentIds,
+                        history(newestFirst.subList(2, newestFirst.size())), true, content.substring(unfinishedFrom)),
+                conversation.getTitle(), question.getId(), answer.getId(), false,
+                new Turn.Stopped(content, unfinishedFrom, details));
+    }
+
+    private static List<TurnRequest.Past> history(List<Message> newestFirst) {
+        return newestFirst.reversed().stream()
                 .filter(message -> !message.getContent().isBlank())
                 .map(message -> new TurnRequest.Past(
                         Message.USER.equals(message.getRole()) ? "user" : "assistant", message.getContent()))
                 .toList();
-        return new Turn(
-                new TurnRequest(UUID.randomUUID().toString(), user.getId(), conversation.getId(), request.message(),
-                        request.agent(), documentIds, history, resume),
-                conversation.getTitle(), question.getId(), answer.getId(), isNew);
     }
 
-    /** Also repairs an answer whose server has died. */
+    /** Also repairs an answer whose server has died. The conversation remembers when its last turn began. */
     private boolean canContinue(Message last) {
         if (last.getStatus() == MessageStatus.RUNNING) {
-            if (last.getCreatedAt().plus(aiService.turnTimeout()).plus(GRACE).isAfter(LocalDateTime.now())) {
+            if (last.getConversation().getUpdatedAt().plus(aiService.turnTimeout()).plus(GRACE).isAfter(LocalDateTime.now())) {
                 throw new ConflictException("CONVERSATION_BUSY", "The last message is still being answered");
             }
             last.markInterrupted();
@@ -95,7 +128,7 @@ class TurnStore {
     }
 
     @Transactional
-    public ChatResponse finish(Turn turn, TurnEvent.Done done) {
+    public ChatResponse finish(Turn turn, TurnEvent.Done done, TurnProgress progress) {
         Map<Long, String> names = documents.findByUserIdAndIdIn(turn.userId(),
                         done.citations().stream().map(TurnEvent.Citation::documentId).distinct().toList()).stream()
                 .collect(Collectors.toMap(Document::getId, Document::getFileName));
@@ -107,21 +140,30 @@ class TurnStore {
         usage.add(turn.userId(), done.agent(), done.usage());
         return save(turn, answer -> answer.finish(
                 done.interrupted() ? MessageStatus.INTERRUPTED : MessageStatus.COMPLETED,
-                done.answer(), done.agent(), done.routeReason(),
-                new AnswerDetails(citations, done.sources(), done.stages())));
+                progress.getKept() + done.answer(), done.agent(), done.routeReason(),
+                new AnswerDetails(citations, done.sources(), done.stages(), done.team(), done.steps(),
+                        done.interrupted() ? progress.getUnfinishedFrom() : null)));
     }
 
     /** Keeps what there is. The user can continue later. */
     @Transactional
     public ChatResponse interrupt(Turn turn, TurnProgress progress) {
-        usage.add(turn.userId(), progress.getAgent(), estimate(turn, progress));
+        usage.add(turn.userId(), progress.getAgent(), usageOf(turn, progress));
+        if (turn.stopped() != null && !progress.isWritten()) {
+            return save(turn, Message::markInterrupted); // stopped again before there was anything new
+        }
+        AnswerDetails earlier = progress.getEarlier(); // the sources of steps that were finished before
         return save(turn, answer -> answer.finish(MessageStatus.INTERRUPTED, progress.getText().toString(),
                 progress.getAgent(), progress.getRouteReason(),
-                new AnswerDetails(List.of(), List.of(), List.copyOf(progress.getStages()))));
+                new AnswerDetails(earlier.citations(), earlier.sources(), List.copyOf(progress.getStages()),
+                        progress.getTeam(), List.copyOf(progress.getSteps()), progress.getUnfinishedFrom())));
     }
 
-    /** A stopped turn does not report its usage. */
-    private static TurnEvent.Usage estimate(Turn turn, TurnProgress progress) {
+    /** What the agents have reported, or an estimate if they did not get that far. */
+    private static TurnEvent.Usage usageOf(Turn turn, TurnProgress progress) {
+        if (progress.getUsage() != null) {
+            return progress.getUsage();
+        }
         long input = turn.request().message().length()
                 + turn.request().history().stream().mapToLong(past -> past.content().length()).sum();
         return new TurnEvent.Usage(input / CHARS_PER_TOKEN, progress.getText().length() / CHARS_PER_TOKEN);
@@ -134,9 +176,16 @@ class TurnStore {
         return new ChatResponse(turn.conversationId(), answer.getContent(), MessageResponse.of(answer));
     }
 
-    /** For a turn without any answer, so the user can simply send the question again. */
+    /** For a turn without any answer, so the user can simply try again. The tokens are gone, so they count. */
     @Transactional
-    public void undo(Turn turn) {
+    public void undo(Turn turn, TurnProgress progress) {
+        if (progress.getUsage() != null) {
+            usage.add(turn.userId(), progress.getAgent(), progress.getUsage());
+        }
+        if (turn.stopped() != null) {
+            messages.findById(turn.answerId()).ifPresent(Message::markInterrupted);
+            return;
+        }
         messages.deleteAllByIdInBatch(List.of(turn.questionId(), turn.answerId()));
         if (turn.newConversation()) {
             conversations.deleteAllByIdInBatch(List.of(turn.conversationId()));

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: NeuronixAI internal service API
-  version: 1.1.0
+  version: 1.2.0
   description: >
     Internal calls between the Java backend and the Python ai-service.
     Not exposed to the frontend.
@@ -39,6 +39,8 @@ paths:
         | Event | Data | Meaning |
         | --- | --- | --- |
         | route | RouteEvent | Which agent answers |
+        | resume | ResumeEvent | Only for a request with partialAnswer, before new text: how much of the old text stays |
+        | usage | UsageEvent | Tokens so far, for turns that are stopped. May come at any time |
         | stage | StageEvent | A step of a task that several agents work on |
         | tool | ToolEvent | An agent uses a tool |
         | token | TokenEvent | The next piece of the answer |
@@ -59,6 +61,8 @@ paths:
               schema:
                 oneOf:
                   - $ref: '#/components/schemas/RouteEvent'
+                  - $ref: '#/components/schemas/ResumeEvent'
+                  - $ref: '#/components/schemas/UsageEvent'
                   - $ref: '#/components/schemas/StageEvent'
                   - $ref: '#/components/schemas/ToolEvent'
                   - $ref: '#/components/schemas/TokenEvent'
@@ -173,7 +177,13 @@ components:
         resume:
           type: boolean
           default: false
-          description: Go on with the stopped task of this conversation. The other fields are then ignored.
+          description: Go on with the stopped task of this conversation. Without partialAnswer the other fields are ignored.
+        partialAnswer:
+          type: string
+          maxLength: 400000
+          description: >
+            Only with resume. The text of the step that was not finished, to go on from there. The other fields then
+            describe the original question, which is answered again if the ai-service no longer has the task.
 
     Citation:
       type: object
@@ -206,13 +216,52 @@ components:
       properties:
         agent:       { $ref: '#/components/schemas/AgentName' }
         routeReason: { type: string }
+        team:
+          type: array
+          description: Everyone who works on the task, in order. Empty if one agent answers alone.
+          items: { $ref: '#/components/schemas/AgentName' }
+
+    ResumeEvent:
+      type: object
+      required: [keep, restarted]
+      properties:
+        keep:      { type: integer, minimum: 0, description: "Characters of partialAnswer that stay (UTF-16)." }
+        restarted: { type: boolean, description: The whole task starts again, also its finished steps. }
+
+    UsageEvent:
+      type: object
+      required: [inputTokens, outputTokens]
+      properties:
+        inputTokens:  { type: integer }
+        outputTokens: { type: integer }
 
     StageEvent:
       type: object
       required: [agent, status]
       properties:
         agent:  { $ref: '#/components/schemas/AgentName' }
-        status: { type: string, enum: [started, completed] }
+        status: { type: string, enum: [started, completed, failed] }
+        result:
+          nullable: true
+          allOf: [ { $ref: '#/components/schemas/StepResult' } ]
+
+    StepResult:
+      type: object
+      description: The record of one agent's part in a team task. Contains no text of the user or the agents.
+      required: [id, agent, status, uses, startedAt, finishedAt, inputTokens, outputTokens]
+      properties:
+        id:           { type: string }
+        agent:        { $ref: '#/components/schemas/AgentName' }
+        status:       { type: string, enum: [completed, failed] }
+        uses:
+          type: array
+          description: Whose results it was given.
+          items: { $ref: '#/components/schemas/AgentName' }
+        startedAt:    { type: string, format: date-time }
+        finishedAt:   { type: string, format: date-time }
+        inputTokens:  { type: integer }
+        outputTokens: { type: integer }
+        error:        { type: string, nullable: true, description: The kind of error. }
 
     ToolEvent:
       type: object
@@ -233,12 +282,12 @@ components:
       properties:
         error:
           type: string
-          description: AI_UNAVAILABLE, DOCUMENTS_UNAVAILABLE, TURN_TIMEOUT or INTERNAL_SERVER_ERROR.
+          description: AI_UNAVAILABLE, DOCUMENTS_UNAVAILABLE, TURN_TIMEOUT, TURN_LIMIT_REACHED or INTERNAL_SERVER_ERROR.
         message: { type: string }
 
     ChatTurnResponse:
       type: object
-      required: [answer, agent, routeReason, citations, sources, stages, threadId, status, usage]
+      required: [answer, agent, routeReason, citations, sources, stages, team, steps, threadId, status, usage]
       properties:
         answer:      { type: string }
         agent:       { $ref: '#/components/schemas/AgentName' }
@@ -254,6 +303,13 @@ components:
           type: array
           description: Finished steps of a task that several agents worked on.
           items: { $ref: '#/components/schemas/AgentName' }
+        team:
+          type: array
+          description: Everyone who should work on the task, in order.
+          items: { $ref: '#/components/schemas/AgentName' }
+        steps:
+          type: array
+          items: { $ref: '#/components/schemas/StepResult' }
         threadId:    { type: string, description: The conversation id. }
         status:
           type: string

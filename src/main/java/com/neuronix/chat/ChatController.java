@@ -32,4 +32,14 @@ public class ChatController {
         response.setHeader("X-Accel-Buffering", "no"); // nginx would hold events back
         return chatService.stream(request);
     }
+
+    /**
+     * Goes on with the last answer after it was stopped. No new message is created. The events are the same as above;
+     * "resume" says how many characters of the old text stay, because some agents have to repeat their last step.
+     */
+    @PostMapping(path = "/{conversationId}/continue", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter continueAnswer(@PathVariable Long conversationId, HttpServletResponse response) {
+        response.setHeader("X-Accel-Buffering", "no");
+        return chatService.continueAnswer(conversationId);
+    }
 }
