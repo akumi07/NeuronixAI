@@ -28,7 +28,7 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
-		<aws.java.sdk.version>2.61.5</aws.java.sdk.version>
+		<aws.java.sdk.version>2.61.8</aws.java.sdk.version>
 	</properties>
 	<dependencyManagement>
 		<dependencies>
@@ -122,7 +122,7 @@
 		<dependency>
 			<groupId>org.springdoc</groupId>
 			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-			<version>3.3.0</version>
+			<version>3.3.1</version>
 		</dependency>
 
 		<dependency>
